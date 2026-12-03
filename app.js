@@ -12,7 +12,7 @@ let game, me, level, history, keys, clocks, clockOn, started, over, selected, ta
 let worker = null;
 
 function makeWorker() {
-  try { worker = new Worker('engine.js'); worker.onmessage = e => onAIMove(e.data); worker.onerror = () => { worker = null; if (thinking) { thinking = false; aiTurn(); } }; }
+  try { worker = new Worker('engine.js?v=85579fc'); worker.onmessage = e => onAIMove(e.data); worker.onerror = () => { worker = null; if (thinking) { thinking = false; aiTurn(); } }; }
   catch { worker = null; }
 }
 makeWorker();
