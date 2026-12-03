@@ -35,7 +35,9 @@ function newGame() {
 function pieceEl(p) {
   const s = document.createElement('div');
   s.className = 'piece ' + colorOf(p);
-  s.textContent = GLYPH[p.toUpperCase()] + VS;
+  const g = document.createElement('span');
+  g.textContent = GLYPH[p.toUpperCase()] + VS;
+  s.appendChild(g);
   return s;
 }
 
