@@ -98,7 +98,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .piece {
   position: relative; z-index: 1; width: 100%; height: 100%; display: grid; place-items: center;
   font-family: "DejaVu Sans", "Segoe UI Symbol", "Noto Sans Symbols2", "Arial Unicode MS", sans-serif;
-  font-size: 10.2cqw; line-height: 1; cursor: pointer; transition: transform .18s ease-out;
+  font-size: 11.8cqw; line-height: 1; cursor: pointer; transition: transform .18s ease-out;
 }
 .piece.w { color: #fff; -webkit-text-stroke: .32cqw #0b0b0b; paint-order: stroke fill; text-shadow: 0 .35cqw .5cqw rgba(0,0,0,.35); }
 .piece.b { color: #050505; -webkit-text-stroke: .12cqw #050505; text-shadow: 0 .35cqw .5cqw rgba(0,0,0,.25); }
