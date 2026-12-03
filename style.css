@@ -77,11 +77,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .files { display: grid; grid-template-columns: repeat(8, 1fr); text-align: center; align-items: end; font-weight: 600; font-size: 18px; color: #e6eefb; }
 .board {
   container-type: inline-size;
-  display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);
+  display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-template-rows: repeat(8, minmax(0, 1fr));
   aspect-ratio: 1; border-radius: 12px; overflow: hidden; user-select: none; touch-action: manipulation;
   box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
 }
-.sq { position: relative; display: grid; place-items: center; }
+.sq { position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; }
 .sq.light { background: var(--sq-light); }
 .sq.dark { background: var(--sq-dark); }
 .sq.last::before, .sq.sel::before { content: ''; position: absolute; inset: 0; }
@@ -98,7 +98,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .piece {
   position: relative; z-index: 1; width: 100%; height: 100%; display: grid; place-items: center;
   font-family: "DejaVu Sans", "Segoe UI Symbol", "Noto Sans Symbols2", "Arial Unicode MS", sans-serif;
-  font-size: 11.8cqw; line-height: 1; cursor: pointer; transition: transform .18s ease-out;
+  font-size: 13.4cqw; line-height: 1; cursor: pointer; transition: transform .18s ease-out;
 }
 .piece.w { color: #fff; -webkit-text-stroke: .32cqw #0b0b0b; paint-order: stroke fill; text-shadow: 0 .35cqw .5cqw rgba(0,0,0,.35); }
 .piece.b { color: #050505; -webkit-text-stroke: .12cqw #050505; text-shadow: 0 .35cqw .5cqw rgba(0,0,0,.25); }
