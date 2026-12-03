@@ -12,7 +12,7 @@ let game, me, level, history, keys, clocks, clockOn, started, over, selected, ta
 let worker = null;
 
 function makeWorker() {
-  try { worker = new Worker('engine.js?v=85579fc'); worker.onmessage = e => onAIMove(e.data); worker.onerror = () => { worker = null; if (thinking) { thinking = false; aiTurn(); } }; }
+  try { worker = new Worker('engine.js?v=orig2'); worker.onmessage = e => onAIMove(e.data); worker.onerror = () => { worker = null; if (thinking) { thinking = false; aiTurn(); } }; }
   catch { worker = null; }
 }
 makeWorker();
@@ -35,9 +35,7 @@ function newGame() {
 function pieceEl(p) {
   const s = document.createElement('div');
   s.className = 'piece ' + colorOf(p);
-  const g = document.createElement('span');
-  g.textContent = GLYPH[p.toUpperCase()] + VS;
-  s.appendChild(g);
+  s.textContent = GLYPH[p.toUpperCase()] + VS;
   return s;
 }
 
