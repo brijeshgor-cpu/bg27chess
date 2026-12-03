@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050b18">
+<title>BG27 Chess</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♛</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <button class="icon-btn plain" id="btnUndo" title="Undo move" aria-label="Undo move">
+      <svg viewBox="0 0 24 24"><path d="M20 12H5M11 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <h1 class="brand">
+      <svg class="crown" viewBox="0 0 64 52"><path d="M6 14l12 12L32 4l14 22 12-12-5 28H11z" fill="#fff"/><circle cx="6" cy="12" r="5" fill="#fff"/><circle cx="32" cy="5" r="5" fill="#fff"/><circle cx="58" cy="12" r="5" fill="#fff"/><rect x="10" y="42" width="44" height="8" rx="3" fill="#cfe3ff"/><rect x="11" y="38" width="42" height="3" fill="#2f8bff"/></svg>
+      <span>BG27</span> <span class="accent">CHESS</span>
+    </h1>
+    <div class="top-actions">
+      <button class="icon-btn" id="btnSettings" title="Settings" aria-label="Settings">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1L11 21h4l.4-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+      </button>
+      <button class="icon-btn" id="btnStats" title="Game stats" aria-label="Game stats">
+        <svg viewBox="0 0 24 24"><rect x="4" y="12" width="4" height="8" rx="1.2" fill="currentColor"/><rect x="10" y="5" width="4" height="15" rx="1.2" fill="currentColor"/><rect x="16" y="9" width="4" height="11" rx="1.2" fill="currentColor"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <section class="player-card" id="cardTop">
+    <div class="avatar">
+      <svg viewBox="0 0 48 48"><rect x="8" y="14" width="32" height="24" rx="7" fill="none" stroke="#fff" stroke-width="4"/><circle cx="18" cy="26" r="3.2" fill="#fff"/><circle cx="30" cy="26" r="3.2" fill="#fff"/><path d="M24 14V8" stroke="#fff" stroke-width="4" stroke-linecap="round"/><circle cx="24" cy="7" r="3" fill="#fff"/><path d="M8 24H4M40 24h4" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg>
+    </div>
+    <div class="who">
+      <div class="name">Computer</div>
+      <div class="sub" id="aiSub">Intermediate · Level 3</div>
+    </div>
+    <div class="captures" id="capTop"></div>
+    <div class="clock" id="clockTop">10:00</div>
+  </section>
+
+  <div class="board-wrap">
+    <div class="ranks" id="ranks"></div>
+    <div class="board" id="board" role="grid" aria-label="Chess board"></div>
+    <div></div>
+    <div class="files" id="files"></div>
+  </div>
+
+  <section class="player-card" id="cardBottom">
+    <div class="avatar">
+      <svg viewBox="0 0 48 48"><circle cx="24" cy="17" r="9" fill="#fff"/><path d="M7 41c0-9 7.6-14 17-14s17 5 17 14z" fill="#fff"/></svg>
+    </div>
+    <div class="who">
+      <div class="name">You</div>
+      <div class="sub" id="youSub"><span class="dot"></span><span id="youStatus">Your turn</span></div>
+    </div>
+    <div class="captures" id="capBottom"></div>
+    <div class="clock active" id="clockBottom">10:00</div>
+  </section>
+</div>
+
+<!-- Settings -->
+<div class="modal" id="settingsModal" hidden>
+  <div class="sheet">
+    <h2>Settings</h2>
+    <label class="field-label">Difficulty</label>
+    <div class="seg" id="levelSeg"></div>
+    <div class="hint" id="levelName"></div>
+    <label class="field-label">Play as</label>
+    <div class="seg" id="colorSeg">
+      <button data-v="w">White</button><button data-v="b">Black</button><button data-v="r">Random</button>
+    </div>
+    <label class="field-label">Time control</label>
+    <div class="seg" id="timeSeg">
+      <button data-v="3">3 min</button><button data-v="5">5 min</button><button data-v="10">10 min</button><button data-v="0">No clock</button>
+    </div>
+    <p class="hint">Difficulty, colour and time apply when you start a new game.</p>
+    <div class="row">
+      <button class="btn ghost" id="btnResign">Resign</button>
+      <button class="btn primary" id="btnNew">New game</button>
+    </div>
+    <button class="close" data-close aria-label="Close">×</button>
+  </div>
+</div>
+
+<!-- Stats -->
+<div class="modal" id="statsModal" hidden>
+  <div class="sheet">
+    <h2>Game stats</h2>
+    <div class="score-row">
+      <div><b id="stW">0</b><span>Wins</span></div>
+      <div><b id="stD">0</b><span>Draws</span></div>
+      <div><b id="stL">0</b><span>Losses</span></div>
+    </div>
+    <div class="material" id="materialLine"></div>
+    <label class="field-label">Moves</label>
+    <ol class="moves" id="moveList"></ol>
+    <div class="row">
+      <button class="btn ghost" id="btnCopyPgn">Copy PGN</button>
+      <button class="btn ghost" id="btnResetStats">Reset record</button>
+    </div>
+    <button class="close" data-close aria-label="Close">×</button>
+  </div>
+</div>
+
+<!-- Promotion -->
+<div class="modal" id="promoModal" hidden>
+  <div class="sheet small">
+    <h2>Promote to</h2>
+    <div class="promo" id="promoChoices"></div>
+  </div>
+</div>
+
+<!-- Game over -->
+<div class="modal" id="overModal" hidden>
+  <div class="sheet small center">
+    <div class="over-icon" id="overIcon">♛</div>
+    <h2 id="overTitle">Checkmate</h2>
+    <p id="overText"></p>
+    <div class="row">
+      <button class="btn ghost" data-close>Review board</button>
+      <button class="btn primary" id="btnAgain">Play again</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
