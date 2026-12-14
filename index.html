@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#050b18">
 <title>BG27 Chess</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♛</text></svg>">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 
@@ -101,7 +101,6 @@
         <div class="sub" id="aiSub">Level 3</div>
       </div>
       <div class="captures" id="capTop"></div>
-      <div class="clock" id="clockTop">10:00</div>
       <div class="bubble" id="bubble" hidden></div>
     </section>
 
@@ -121,7 +120,6 @@
         <div class="sub" id="youSub"><span class="dot"></span><span id="youStatus">Your turn</span></div>
       </div>
       <div class="captures" id="capBottom"></div>
-      <div class="clock active" id="clockBottom">10:00</div>
     </section>
   </div>
 </div>
@@ -148,9 +146,7 @@
 <div class="modal" id="settingsModal" hidden>
   <div class="sheet">
     <h2>Settings</h2>
-    <label class="field-label">Clock (applies to new games)</label>
-    <div class="seg" id="timeSeg"><button data-v="3">3 min</button><button data-v="5">5 min</button><button data-v="10">10 min</button><button data-v="0">No clock</button></div>
-    <label class="field-label">Opponent chat</label>
+    <label class="field-label" style="margin-top:0">Opponent chat</label>
     <div class="seg" id="chatSeg"><button data-v="1">On</button><button data-v="0">Off</button></div>
     <div id="inGameActions">
       <label class="field-label">This game</label>
@@ -204,8 +200,8 @@
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="engine.js?v=3"></script>
-<script src="characters.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="engine.js?v=4"></script>
+<script src="characters.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

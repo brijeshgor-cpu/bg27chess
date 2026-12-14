@@ -4,7 +4,7 @@ const GLYPH = { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' };
 const VS = '︎';
 const $ = id => document.getElementById(id);
 const DAILY_LEVEL = 45;
-const ENGINE_URL = 'engine.js?v=3';
+const ENGINE_URL = 'engine.js?v=4';
 
 /* ---------------- Storage ---------------- */
 const load = (k, d) => { try { return Object.assign(d, JSON.parse(localStorage.getItem(k) || '{}')); } catch { return d; } };
@@ -196,7 +196,7 @@ function saveCurrent() {
 
 function startGame(opts) {
   resetWorker();
-  cur = { ...opts, time: settings.time };
+  cur = { ...opts, time: 0 }; // no clocks
   cur.opp = cur.mode === 'daily' ? dailyOpponent(cur.dailyOpp) : OPPONENTS[cur.level - 1];
   game = new Game();
   if (cur.start) game.load(cur.start);
@@ -226,7 +226,7 @@ function resumeGame(s) {
     history.push({ m, san, snap: game.snapshot(), clocks: { ...s.clocks }, h1: game.h1 });
     game.make(m); game.stack = []; keys.push(game.key());
   }
-  clockOn = s.clockOn; clocks = s.clocks;
+  clockOn = false; clocks = s.clocks;
   started = history.length > 0; over = null; selected = null; targets = []; thinking = false; animFrom = null;
   lastMove = history.length ? history[history.length - 1].m : null;
   lastTick = performance.now();
@@ -328,7 +328,7 @@ function renderStatus() {
 
 const fmt = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 function renderClocks() {
-  if (!cur) return;
+  if (!cur || !clockOn) return;
   const ai = other(cur.me), top = $('clockTop'), bot = $('clockBottom');
   if (!clockOn) top.textContent = bot.textContent = '--:--';
   else { top.textContent = fmt(clocks[ai]); bot.textContent = fmt(clocks[cur.me]); }
@@ -511,7 +511,6 @@ function bindSeg(id, key) {
   seg.onclick = e => { const b = e.target.closest('button'); if (!b) return; settings[key] = +b.dataset.v; saveSettings(); paint(); };
   paint();
 }
-bindSeg('timeSeg', 'time');
 bindSeg('chatSeg', 'chat');
 
 function inGame() { return cur && !$('gameScreen').hidden && !over; }

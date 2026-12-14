@@ -14,4 +14,4 @@ Play chess against 100 computer opponents in your browser. Static HTML/CSS/JS, w
 - Home-made engine (alpha-beta, transposition table, null-move and late-move pruning, quiescence) running in a Web Worker
 - Style-specific evaluation and opening preferences per opponent
 - Progress, streaks and the game in progress are saved in the browser (localStorage)
-- Optional clocks (3 / 5 / 10 min) and opponent chat bubbles
+- No clocks: take as long as you like. Optional opponent chat bubbles
