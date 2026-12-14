@@ -452,3 +452,5 @@ html, body { overscroll-behavior: none; }
 .road .stop.lock i { filter: grayscale(1) brightness(.55); }
 .road .link { flex: .4; height: 2px; background: var(--card-border); margin-bottom: 16px; }
 @media (max-height: 700px) { .road .stop i { width: 36px; height: 36px; font-size: 19px; } }
+.board, .board * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.board.dragmode .piece { cursor: grab; }

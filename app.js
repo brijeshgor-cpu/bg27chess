@@ -433,6 +433,16 @@ function render() {
   coachPrepare();
 }
 
+// Update selection/target highlights in place (no DOM rebuild), so a touch that started on a piece keeps its target.
+function markSquares() {
+  const legal = targets.map(m => m.tr * 8 + m.tc);
+  for (const sq of $('board').children) {
+    const r = +sq.dataset.r, c = +sq.dataset.c, p = game.b[r][c], t = legal.includes(r * 8 + c);
+    sq.classList.toggle('sel', !!(selected && selected[0] === r && selected[1] === c));
+    sq.classList.toggle('move', t && !p);
+    sq.classList.toggle('capture', t && !!p);
+  }
+}
 const sqEl = (r, c) => $('board').querySelector(`.sq[data-r="${r}"][data-c="${c}"]`);
 // Slide moved pieces from where they were (a square, or the point where a dragged piece was dropped).
 function runAnim(a, flip) {
@@ -537,12 +547,12 @@ boardEl.addEventListener('pointerdown', e => {
   if (settings.input === 'drag' && p && colorOf(p) === cur.me && !isTarget) {
     press.own = true;
     press.wasSel = !!(selected && selected[0] === r && selected[1] === c);
-    if (!press.wasSel) { selectSq(r, c); render(); }
+    if (!press.wasSel) { selectSq(r, c); markSquares(); }
     try { boardEl.setPointerCapture(e.pointerId); } catch {}
     e.preventDefault();
   }
 });
-boardEl.addEventListener('pointermove', e => {
+function dragMove(e) {
   if (!press || !press.own) return;
   if (!press.dragging) {
     if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 6) return;
@@ -562,7 +572,8 @@ boardEl.addEventListener('pointermove', e => {
     if (at && targets.some(m => m.tr === at[0] && m.tc === at[1])) sqEl(at[0], at[1]).classList.add('over');
     press.over = key;
   }
-});
+}
+window.addEventListener('pointermove', dragMove);
 function endPress(e) {
   if (!press) return;
   const pr = press; press = null;
@@ -581,8 +592,20 @@ function endPress(e) {
   const at = sqAt(e.clientX, e.clientY);
   if (at && at[0] === pr.r && at[1] === pr.c) tapSquare(at[0], at[1]);
 }
-boardEl.addEventListener('pointerup', endPress);
-boardEl.addEventListener('pointercancel', endPress);
+window.addEventListener('pointerup', endPress);
+window.addEventListener('pointercancel', e => { if (!press || !press.dragging) endPress(e); }); // Safari may cancel mid-drag; finish on touchend instead
+// iOS: stop the page treating a piece drag as a scroll/zoom gesture
+boardEl.addEventListener('touchstart', e => { if (press && press.own) e.preventDefault(); }, { passive: false });
+window.addEventListener('touchmove', e => {
+  if (!press || !press.own) return;
+  e.preventDefault();
+  const t = e.touches[0]; if (t) dragMove({ clientX: t.clientX, clientY: t.clientY });
+}, { passive: false });
+window.addEventListener('touchend', e => {
+  if (!press || !press.dragging) return;
+  const t = e.changedTouches[0];
+  endPress({ type: 'pointerup', clientX: t.clientX, clientY: t.clientY });
+});
 
 function askPromotion(moves) {
   const box = $('promoChoices'); box.innerHTML = '';
