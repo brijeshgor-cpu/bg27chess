@@ -575,6 +575,7 @@ function think(state, opts = {}) {
     const bm = bookMove(moves, opts.line, style, rnd);
     if (bm) return { move: bm, score: 0, book: true };
   }
+  if (opts.bookOnly) return { move: null, score: 0 };
   if (!opts.deterministic && Math.random() < cfg.blunder) return { move: moves[Math.floor(Math.random() * moves.length)], score: 0 };
   if (moves.length === 1) return { move: moves[0], score: 0 };
 
@@ -682,10 +683,14 @@ function chaosPosition(rnd) {
     const t = allowPawn ? (r - 0.30) / 0.70 : r;
     return t < 0.17 ? 'Q' : t < 0.40 ? 'R' : t < 0.70 ? 'B' : 'N';
   };
+  // Caps keep armies wild but within what Stockfish can handle (it crashes on e.g. 6+ bishops a side).
+  const CAP = { Q: 3, R: 4, B: 4, N: 4, P: 8 };
   const army = () => {
-    const back = [...Array(8)].map(() => pickType(false));
-    back[Math.floor(rnd() * 8)] = 'K';
-    const front = [...Array(8)].map(() => pickType(true));
+    const count = { Q: 0, R: 0, B: 0, N: 0, P: 0 };
+    const pick = allowPawn => { for (;;) { const u = pickType(allowPawn); if (count[u] < CAP[u]) { count[u]++; return u; } } };
+    const kingFile = Math.floor(rnd() * 8);
+    const back = [...Array(8)].map((_, i) => (i === kingFile ? 'K' : pick(false)));
+    const front = [...Array(8)].map(() => pick(true));
     const value = back.concat(front).reduce((s, u) => s + VAL[u], 0);
     return { back, front, value };
   };

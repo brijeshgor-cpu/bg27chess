@@ -7,7 +7,7 @@ const DAILY_LEVEL = 45, DAILY_CHAOS_LEVEL = 40;
 const isCasual = m => m === 'free' || m === 'chaos';
 const isDaily = m => m === 'daily' || m === 'dailyChaos';
 const MODE_NAME = { career: 'Career', free: 'Free play', chaos: 'Chaos Chess', daily: 'Daily challenge', dailyChaos: 'Daily Chaos' };
-const ENGINE_URL = 'engine.js?v=12';
+const ENGINE_URL = 'engine.js?v=17';
 
 /* ---------------- Storage ---------------- */
 const load = (k, d) => { try { return Object.assign(d, JSON.parse(localStorage.getItem(k) || '{}')); } catch { return d; } };
@@ -42,7 +42,74 @@ function makeWorker() {
     worker.onerror = () => { worker = null; const cbs = [...pending.entries()]; pending.clear(); cbs.forEach(([, cb]) => cb(null)); };
   } catch { worker = null; }
 }
-function resetWorker() { if (worker) worker.terminate(); pending.clear(); makeWorker(); }
+function resetWorker() { if (worker) worker.terminate(); pending.clear(); makeWorker(); sfStop(); }
+
+/* ---------------- Stockfish (levels 61–100 and hints) ---------------- */
+const SF_URL = 'engine/stockfish/stockfish-19-lite-single.js';
+const SF_FROM = 61;
+let sfBadGame = null; // a game whose position crashed Stockfish: it uses the built-in engine from then on
+let sf = null, sfReady = null, sfFailed = false, sfResolve = null, sfScore = 0, sfQueue = Promise.resolve();
+function sfInit() {
+  if (sfReady) return sfReady;
+  sfReady = new Promise(resolve => {
+    let done = false;
+    const finish = ok => { if (!done) { done = true; if (!ok) sfFailed = true; resolve(ok); } };
+    const timer = setTimeout(() => finish(false), 20000);
+    try {
+      sf = new Worker(SF_URL);
+      sf.onmessage = e => {
+        const line = typeof e.data === 'string' ? e.data : '';
+        if (line === 'readyok') { clearTimeout(timer); finish(true); }
+        const sc = /score (cp|mate) (-?\d+)/.exec(line);
+        if (sc) sfScore = sc[1] === 'cp' ? +sc[2] : (+sc[2] > 0 ? 99999 : -99999);
+        const bm = /^bestmove (\S+)/.exec(line);
+        if (bm && sfResolve) { const r = sfResolve; sfResolve = null; r({ move: bm[1], score: sfScore }); }
+      };
+      sf.onerror = ev => {
+        if (ev && ev.preventDefault) ev.preventDefault();
+        clearTimeout(timer); finish(false);
+        sfBadGame = game;
+        sfRestart(); // crashed: this move falls back to the built-in engine, Stockfish reloads for the next one
+      };
+      sf.postMessage('uci'); sf.postMessage('isready');
+    } catch { clearTimeout(timer); finish(false); }
+  });
+  return sfReady;
+}
+function sfStop() { if (sf && sfResolve) sf.postMessage('stop'); }
+function sfRestart() {
+  try { if (sf) sf.terminate(); } catch {}
+  sf = null; sfReady = null; sfQueue = Promise.resolve();
+  if (sfResolve) { const r = sfResolve; sfResolve = null; r(null); }
+}
+// pos: 'startpos' or 'fen ...'; moves: coordinate moves from that position. elo 0 = full strength.
+function sfGo({ pos, moves, elo, movetime }) {
+  return sfInit().then(ok => {
+    if (!ok) return null;
+    const run = () => new Promise(resolve => {
+      if (sfFailed) return resolve(null);
+      const guard = setTimeout(() => { if (sfResolve === wrapped) sfRestart(); }, movetime + 5000);
+      const wrapped = v => { clearTimeout(guard); resolve(v); };
+      sfResolve = wrapped; sfScore = 0;
+      sf.postMessage(`setoption name UCI_LimitStrength value ${elo ? 'true' : 'false'}`);
+      if (elo) sf.postMessage(`setoption name UCI_Elo value ${elo}`);
+      sf.postMessage(`position ${pos}${moves.length ? ' moves ' + moves.join(' ') : ''}`);
+      sf.postMessage(`go movetime ${movetime}`);
+    });
+    return (sfQueue = sfQueue.then(run, run));
+  });
+}
+function toFEN(s) {
+  const rows = s.b.map(r => { let o = '', n = 0; for (const p of r) { if (!p) n++; else { if (n) o += n; n = 0; o += p; } } return o + (n || ''); }).join('/');
+  const c = s.castle, cs = (c.K ? 'K' : '') + (c.Q ? 'Q' : '') + (c.k ? 'k' : '') + (c.q ? 'q' : '');
+  return `${rows} ${s.turn} ${cs || '-'} ${s.ep ? sqName(s.ep[0], s.ep[1]) : '-'} ${s.half || 0} 1`;
+}
+const sfPos = () => cur.start ? 'fen ' + toFEN(cur.start) : 'startpos';
+const sfLine = () => history.map(h => moveCoord(h.m));
+// Level 61 ≈ 1750 Elo (≈ built-in level 60) rising to ≈ 3000 at 99; level 100 = full strength.
+function sfElo(L) { return L >= 100 ? 0 : Math.round(1750 + (L - SF_FROM) * (3000 - 1750) / (99 - SF_FROM)); }
+function sfMovetime(L) { return L >= 100 ? 2500 : 500 + (L - SF_FROM) * 40; }
+function usesStockfish(L) { return L >= SF_FROM && !sfFailed && sfBadGame !== game; }
 function ask(msg) {
   return new Promise(resolve => {
     if (worker) { const id = ++reqId; pending.set(id, d => resolve(d || fallback(msg))); worker.postMessage({ ...msg, id }); }
@@ -139,7 +206,8 @@ function openIntro(o, mode) {
   $('introLevel').textContent = `Level ${o.level} · ${o.tier}`;
   $('introName').textContent = o.name;
   $('introStyle').textContent = STYLES[o.style].label;
-  $('introBio').textContent = `${o.bio} ${STYLES[o.style].desc}`;
+  $('introBio').textContent = `${o.bio} ${STYLES[o.style].desc}` +
+    (o.level >= SF_FROM ? ` Powered by Stockfish${o.level >= 100 ? ' at full strength' : `, about ${sfElo(o.level)} Elo`}.` : '');
   $('introBoard').hidden = true;
   $('introColorWrap').hidden = false;
   introColor = settings.lastColor || 'w'; paintColorSeg();
@@ -276,6 +344,7 @@ function pauseGame() {
 }
 
 function setupGameScreen() {
+  if (cur.level >= SF_FROM) sfInit(); // warm up Stockfish
   const o = cur.opp;
   $('aiEmoji').textContent = o.emoji;
   $('aiName').textContent = o.name;
@@ -477,7 +546,22 @@ async function aiTurn() {
     hashes: history.map(h => h.h1), timeLeft: clockOn ? clocks[game.turn] : 0,
   };
   const myGame = game;
-  const r = await ask({ type: 'think', state: game.snapshot(), opts });
+  let r = null;
+  if (usesStockfish(cur.level)) {
+    // style-flavoured opening book from the character, then Stockfish
+    if (!cur.start && history.length < 10) {
+      const b = await ask({ type: 'think', state: game.snapshot(), opts: { ...opts, bookOnly: true } });
+      if (b && b.move) r = b;
+    }
+    if (!r) {
+      const s = await sfGo({ pos: sfPos(), moves: sfLine(), elo: sfElo(cur.level), movetime: sfMovetime(cur.level) });
+      if (s && game === myGame) {
+        const m = game.legal().find(x => moveCoord(x) === s.move);
+        if (m) r = { score: s.score, move: { fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc, promo: m.promo || null } };
+      }
+    }
+  }
+  if (!r && game === myGame && thinking) r = await ask({ type: 'think', state: game.snapshot(), opts });
   await new Promise(res => setTimeout(res, Math.max(0, 500 - (performance.now() - t0))));
   if (!thinking || game !== myGame || over) return;
   thinking = false;
@@ -665,12 +749,17 @@ $('actHint').onclick = async () => {
   hintBusy = true; renderPanel();
   const st = $('youStatus'); st.textContent = 'Finding a good move'; st.className = 'thinking';
   const myGame = game, ply = history.length;
-  const r = await ask({ type: 'think', state: game.snapshot(), opts: { level: 85, style: 'balanced', neutral: true, time: 1500,
-    line: cur.start ? null : history.map(h => moveCoord(h.m)), hashes: history.map(h => h.h1) } });
+  let m = null;
+  const s = (sfFailed || sfBadGame === game) ? null : await sfGo({ pos: sfPos(), moves: sfLine(), elo: 0, movetime: 1200 });
+  if (s && game === myGame && history.length === ply) m = game.legal().find(x => moveCoord(x) === s.move) || null;
+  if (!m && game === myGame && history.length === ply) {
+    const r = await ask({ type: 'think', state: game.snapshot(), opts: { level: 85, style: 'balanced', neutral: true, time: 1500,
+      line: cur.start ? null : history.map(h => moveCoord(h.m)), hashes: history.map(h => h.h1) } });
+    const mv = r && r.move;
+    m = mv && game.legal().find(x => x.fr === mv.fr && x.fc === mv.fc && x.tr === mv.tr && x.tc === mv.tc && (x.promo || null) === mv.promo);
+  }
   hintBusy = false;
   if (game !== myGame || history.length !== ply || over) return render();
-  const mv = r && r.move;
-  const m = mv && game.legal().find(x => x.fr === mv.fr && x.fc === mv.fc && x.tr === mv.tr && x.tc === mv.tc && (x.promo || null) === mv.promo);
   if (!m) { toast('No hint available'); return render(); }
   cur.hints = (cur.hints || 0) + 1; saveCurrent();
   hintMove = m; hintSan = game.san(m, game.legal());
