@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="BG27 Chess">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
 
@@ -26,7 +26,7 @@
 
 <!-- ============ MENU ============ -->
 <div class="screen" id="menuScreen">
-  <div class="app">
+  <div class="app menu-app">
     <header class="topbar">
       <div></div>
       <h1 class="brand"><svg class="crown"><use href="#i-crown"/></svg><span>BG27</span> <span class="accent">CHESS</span></h1>
@@ -42,51 +42,53 @@
       <div class="mc-go">▶</div>
     </button>
 
-    <button class="menu-card" id="mCareer">
-      <div class="mc-emoji" id="mCareerEmoji">👶</div>
-      <div class="mc-body">
-        <div class="mc-title">Career</div>
-        <div class="mc-sub" id="mCareerSub">Beat 100 opponents to become Grandmaster</div>
-        <div class="progress"><div id="mCareerBar"></div></div>
+    <section class="hero">
+      <div class="hero-top"><span class="hero-label">Career</span><span class="hero-count" id="mCareerCount"></span></div>
+      <div class="hero-main">
+        <div class="hero-emoji" id="mCareerEmoji">👶</div>
+        <div class="hero-info">
+          <div class="hero-level" id="mCareerLevel">Level 1</div>
+          <div class="hero-name" id="mCareerName"></div>
+          <div class="style-chip" id="mCareerStyle"></div>
+        </div>
       </div>
-      <div class="mc-go">›</div>
-    </button>
+      <div class="progress"><div id="mCareerBar"></div></div>
+      <div class="road" id="mRoad"></div>
+      <div class="hero-actions">
+        <button class="btn ghost" id="mCareerList">All opponents</button>
+        <button class="btn primary" id="mCareerPlay">▶ Play</button>
+      </div>
+    </section>
 
-    <button class="menu-card" id="mDaily">
-      <div class="mc-emoji">🧩</div>
-      <div class="mc-body">
-        <div class="mc-title">Daily Challenge</div>
-        <div class="mc-sub" id="mDailySub">Win from today’s endgame</div>
-      </div>
-      <div class="mc-badge" id="mDailyBadge"></div>
-    </button>
-
-    <button class="menu-card" id="mChaos">
-      <div class="mc-emoji">🎲</div>
-      <div class="mc-body">
-        <div class="mc-title">Chaos Chess</div>
-        <div class="mc-sub">Random armies: three queens, five knights, anything goes. Normal rules.</div>
-      </div>
-      <div class="mc-go">›</div>
-    </button>
-
-    <button class="menu-card" id="mDailyChaos">
-      <div class="mc-emoji">🗓️</div>
-      <div class="mc-body">
-        <div class="mc-title">Daily Chaos</div>
-        <div class="mc-sub">Today’s random board, the same for everyone. Win it!</div>
-      </div>
-      <div class="mc-badge" id="mDailyChaosBadge"></div>
-    </button>
+    <div class="tiles">
+      <button class="tile" id="mDaily">
+        <div class="tile-head"><span class="tile-emoji">🧩</span><span class="mc-badge" id="mDailyBadge"></span></div>
+        <div class="tile-title">Daily Challenge</div>
+        <div class="tile-sub" id="mDailySub"></div>
+      </button>
+      <button class="tile" id="mDailyChaos">
+        <div class="tile-head"><span class="tile-emoji">🎲</span><span class="mc-badge" id="mDailyChaosBadge"></span></div>
+        <div class="tile-title">Daily Chaos</div>
+        <div class="tile-sub" id="mDailyChaosSub"></div>
+      </button>
+    </div>
+    <div class="tiles-note" id="mDailyNote"></div>
 
     <button class="menu-card" id="mFree">
       <div class="mc-emoji">🎯</div>
       <div class="mc-body">
         <div class="mc-title">Free Play</div>
-        <div class="mc-sub">Rematch any unlocked opponent. Undo allowed, no pressure.</div>
+        <div class="mc-sub">Rematch any unlocked opponent. Nothing recorded.</div>
       </div>
       <div class="mc-go">›</div>
     </button>
+
+    <div class="menu-stats">
+      <div><b id="msW">0</b><span>Wins</span></div>
+      <div><b id="msD">0</b><span>Draws</span></div>
+      <div><b id="msL">0</b><span>Losses</span></div>
+      <div><b id="msStreak">0</b><span>🔥 Streak</span></div>
+    </div>
   </div>
 </div>
 
@@ -108,33 +110,31 @@
 
 <!-- ============ GAME ============ -->
 <div class="screen" id="gameScreen" hidden>
-  <div class="app">
-    <header class="topbar">
+  <div class="app game-app">
+    <header class="topbar compact">
       <button class="icon-btn plain" id="btnBack" title="Menu (game is saved)" aria-label="Back to menu"><svg><use href="#i-back"/></svg></button>
-      <h1 class="brand"><svg class="crown"><use href="#i-crown"/></svg><span>BG27</span> <span class="accent">CHESS</span></h1>
+      <div class="title-stack">
+        <h1 class="brand small"><svg class="crown"><use href="#i-crown"/></svg><span>BG27</span> <span class="accent">CHESS</span></h1>
+        <div class="mode-tag" id="modeTag"></div>
+      </div>
       <div class="top-actions">
         <button class="icon-btn" data-open="settings" title="Settings" aria-label="Settings"><svg><use href="#i-gear"/></svg></button>
         <button class="icon-btn" data-open="stats" title="Game stats" aria-label="Game stats"><svg><use href="#i-stats"/></svg></button>
       </div>
     </header>
 
+    <div class="play-zone">
     <section class="player-card" id="cardTop">
       <div class="avatar emoji" id="aiEmoji">🤖</div>
       <div class="who">
         <div class="name" id="aiName">Computer</div>
         <div class="sub" id="aiSub">Level 3</div>
       </div>
-      <div class="captures" id="capTop"></div>
-      <div class="bubble" id="bubble" hidden></div>
+      <div class="cap-pieces" id="capOpp"></div>
     </section>
 
-    <div class="mode-tag" id="modeTag"></div>
-
-    <div class="board-wrap">
-      <div class="ranks" id="ranks"></div>
+    <div class="board-area">
       <div class="board" id="board" role="grid" aria-label="Chess board"></div>
-      <div></div>
-      <div class="files" id="files"></div>
     </div>
 
     <section class="player-card" id="cardBottom">
@@ -143,25 +143,24 @@
         <div class="name">You</div>
         <div class="sub" id="youSub"><span class="dot"></span><span id="youStatus">Your turn</span></div>
       </div>
-      <div class="captures" id="capBottom"></div>
+      <div class="cap-pieces" id="capYou"></div>
     </section>
+    </div>
 
-    <section class="game-panel">
-      <div class="panel-row">
-        <div class="panel-label">Moves</div>
-        <div class="moves-strip" id="movesStrip"></div>
-      </div>
-      <div class="panel-row caps">
-        <div class="cap-line"><span class="panel-label">You took</span><span class="cap-pieces" id="capYou"></span></div>
-        <div class="cap-line"><span class="panel-label" id="capOppLabel">They took</span><span class="cap-pieces" id="capOpp"></span></div>
-      </div>
-      <div class="actions">
-        <button class="act" id="actRestart"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Restart</span></button>
-        <button class="act" id="actHint"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Hint</span><small id="hintLeft"></small></button>
-        <button class="act" id="actUndo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Undo</span></button>
-        <button class="act danger" id="actResign"><svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Resign</span></button>
-      </div>
-    </section>
+    <div class="coach" id="coachBox" hidden>
+      <span class="coach-ic" id="coachIc">🎓</span>
+      <span class="coach-text" id="coachText"></span>
+      <button class="coach-undo" id="coachUndo" hidden>Undo</button>
+    </div>
+
+    <div class="moves-strip" id="movesStrip"></div>
+
+    <div class="actions">
+      <button class="act" id="actRestart"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Restart</span></button>
+      <button class="act" id="actHint"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Hint</span><small id="hintLeft"></small></button>
+      <button class="act" id="actUndo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Undo</span></button>
+      <button class="act danger" id="actResign"><svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Resign</span></button>
+    </div>
   </div>
 </div>
 
@@ -191,6 +190,12 @@
     <div class="swatches" id="boardThemes"></div>
     <label class="field-label">Piece style</label>
     <div class="swatches pieces" id="pieceThemes"></div>
+    <label class="field-label">Moving pieces</label>
+    <div class="seg" id="segInput"><button data-v="tap">Tap to move</button><button data-v="drag">Drag &amp; drop</button></div>
+    <p class="hint">Drag: touch a piece and slide it to its square. Tapping still works.</p>
+    <label class="field-label">Coach</label>
+    <div class="seg" id="segCoach"><button data-v="off">Off</button><button data-v="on">On</button></div>
+    <p class="hint">The coach rates each of your moves and suggests a better one when you slip.</p>
     <label class="field-label">Progress</label>
     <button class="btn ghost danger wide" id="btnResetAll">Reset all progress</button>
     <p class="hint">Levels 61–100 and hints use <a href="https://github.com/official-stockfish/Stockfish" target="_blank" rel="noopener" style="color:#9cc8ff">Stockfish 19</a> (GPL-3.0), via stockfish.js.</p>
@@ -238,6 +243,6 @@
 
 <script src="engine.js?v=17"></script>
 <script src="characters.js?v=15"></script>
-<script src="app.js?v=18"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>

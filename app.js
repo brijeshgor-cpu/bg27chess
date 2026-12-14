@@ -12,7 +12,7 @@ const ENGINE_URL = 'engine.js?v=17';
 /* ---------------- Storage ---------------- */
 const load = (k, d) => { try { return Object.assign(d, JSON.parse(localStorage.getItem(k) || '{}')); } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
-const settings = load('bg27-settings', { board: 'blue', pieces: 'classic' });
+const settings = load('bg27-settings', { board: 'blue', pieces: 'classic', input: 'tap', coach: 'off' });
 const progress = load('bg27-progress', { unlocked: 1, beaten: {}, w: 0, d: 0, l: 0 });
 const daily = load('bg27-daily', { solved: {}, cache: {}, chaos: {} });
 daily.chaos = daily.chaos || {};
@@ -48,7 +48,7 @@ function resetWorker() { if (worker) worker.terminate(); pending.clear(); makeWo
 const SF_URL = 'engine/stockfish/stockfish-19-lite-single.js';
 const SF_FROM = 61;
 let sfBadGame = null; // a game whose position crashed Stockfish: it uses the built-in engine from then on
-let sf = null, sfReady = null, sfFailed = false, sfResolve = null, sfScore = 0, sfQueue = Promise.resolve();
+let sf = null, sfReady = null, sfFailed = false, sfResolve = null, sfScore = 0, sfMate = 0, sfQueue = Promise.resolve();
 function sfInit() {
   if (sfReady) return sfReady;
   sfReady = new Promise(resolve => {
@@ -61,9 +61,9 @@ function sfInit() {
         const line = typeof e.data === 'string' ? e.data : '';
         if (line === 'readyok') { clearTimeout(timer); finish(true); }
         const sc = /score (cp|mate) (-?\d+)/.exec(line);
-        if (sc) sfScore = sc[1] === 'cp' ? +sc[2] : (+sc[2] > 0 ? 99999 : -99999);
+        if (sc) { sfScore = sc[1] === 'cp' ? +sc[2] : (+sc[2] > 0 ? 99999 : -99999); sfMate = sc[1] === 'mate' ? +sc[2] : 0; }
         const bm = /^bestmove (\S+)/.exec(line);
-        if (bm && sfResolve) { const r = sfResolve; sfResolve = null; r({ move: bm[1], score: sfScore }); }
+        if (bm && sfResolve) { const r = sfResolve; sfResolve = null; r({ move: bm[1], score: sfScore, mate: sfMate }); }
       };
       sf.onerror = ev => {
         if (ev && ev.preventDefault) ev.preventDefault();
@@ -90,7 +90,7 @@ function sfGo({ pos, moves, elo, movetime }) {
       if (sfFailed) return resolve(null);
       const guard = setTimeout(() => { if (sfResolve === wrapped) sfRestart(); }, movetime + 5000);
       const wrapped = v => { clearTimeout(guard); resolve(v); };
-      sfResolve = wrapped; sfScore = 0;
+      sfResolve = wrapped; sfScore = 0; sfMate = 0;
       sf.postMessage(`setoption name UCI_LimitStrength value ${elo ? 'true' : 'false'}`);
       if (elo) sf.postMessage(`setoption name UCI_Elo value ${elo}`);
       sf.postMessage(`position ${pos}${moves.length ? ' moves ' + moves.join(' ') : ''}`);
@@ -145,24 +145,43 @@ function showMenu() {
     $('mContSub').textContent = isDaily(saved.mode) ? `${MODE_NAME[saved.mode]} vs ${o.name}` :
       `${MODE_NAME[saved.mode]} · Level ${o.level} ${o.name} · ${Math.ceil(saved.moves.length / 2)} moves`;
   }
-  const beaten = Object.keys(progress.beaten).length;
-  const next = OPPONENTS[Math.min(progress.unlocked, 100) - 1];
-  $('mCareerEmoji').textContent = beaten >= 100 ? '🏆' : next.emoji;
-  $('mCareerSub').textContent = beaten >= 100 ? 'Champion! All 100 opponents beaten.' : `Level ${next.level}/100 · Next: ${next.name}`;
+  const beaten = Object.keys(progress.beaten).length, champ = beaten >= 100;
+  const next = careerNext();
+  $('mCareerEmoji').textContent = champ ? '🏆' : next.emoji;
+  $('mCareerLevel').textContent = champ ? 'Champion' : `Level ${next.level} of 100`;
+  $('mCareerName').textContent = champ ? 'All 100 beaten!' : next.name;
+  $('mCareerStyle').textContent = champ ? 'Grandmaster 👑' : `${next.tier} · ${STYLES[next.style].label}`;
+  $('mCareerCount').textContent = `${beaten} / 100 beaten`;
   $('mCareerBar').style.width = `${beaten}%`;
+  const from = Math.max(1, Math.min(96, (champ ? 100 : next.level) - 1));
+  $('mRoad').innerHTML = OPPONENTS.slice(from - 1, from + 4).map(o => {
+    const cls = progress.beaten[o.level] ? 'done' : o.level === next.level && !champ ? 'now' : o.level > progress.unlocked ? 'lock' : '';
+    return `<div class="stop ${cls}"><i>${o.emoji}</i><span>${progress.beaten[o.level] ? '✓' : ''}${o.level}</span></div>`;
+  }).join('<div class="link"></div>');
+  $('mCareerPlay').textContent = champ ? '▶ Rematch' : `▶ Play level ${next.level}`;
   const solved = !!daily.solved[today()], streak = dailyStreak();
-  $('mDailySub').textContent = solved ? 'Solved today. Come back tomorrow!' : 'Same pieces each, better position. Win it!';
-  $('mDailyBadge').textContent = solved ? `✓ 🔥 ${streak}` : streak ? `🔥 ${streak}` : 'New';
+  $('mDailySub').textContent = solved ? 'Solved today ✓' : 'Same pieces each, better position. Win it!';
+  $('mDailyBadge').textContent = solved ? `🔥 ${streak}` : streak ? `🔥 ${streak}` : 'New';
   $('mDailyBadge').classList.toggle('done', solved);
   const cSolved = !!daily.chaos[today()];
-  $('mDailyChaosBadge').textContent = cSolved ? '✓ Solved' : 'New';
+  $('mDailyChaosSub').textContent = cSolved ? 'Solved today ✓' : 'Random armies, same board for everyone.';
+  $('mDailyChaosBadge').textContent = cSolved ? '✓' : 'New';
   $('mDailyChaosBadge').classList.toggle('done', cSolved);
+  $('mDailyNote').textContent = dailyCountdown();
+  $('msW').textContent = progress.w; $('msD').textContent = progress.d; $('msL').textContent = progress.l; $('msStreak').textContent = streak;
   show('menuScreen');
 }
+function careerNext() { return OPPONENTS[Math.min(progress.unlocked, 100) - 1]; }
+function dailyCountdown() {
+  const n = new Date(), m = new Date(n); m.setHours(24, 0, 0, 0);
+  const mins = Math.max(1, Math.ceil((m - n) / 60000));
+  return `New daily boards in ${Math.floor(mins / 60)}h ${mins % 60}m`;
+}
+setInterval(() => { if (!$('menuScreen').hidden) $('mDailyNote').textContent = dailyCountdown(); }, 30000);
 $('mContinue').onclick = () => { const s = loadCurrent(); if (s) resumeGame(s); };
-$('mCareer').onclick = () => showList('career');
+$('mCareerList').onclick = () => showList('career');
+$('mCareerPlay').onclick = () => openIntro(careerNext(), 'career');
 $('mFree').onclick = () => showList('free');
-$('mChaos').onclick = () => showList('chaos');
 $('mDailyChaos').onclick = openDailyChaos;
 $('mDaily').onclick = openDaily;
 
@@ -214,7 +233,7 @@ function openIntro(o, mode) {
   $('introNote').textContent = mode === 'career'
     ? (progress.beaten[o.level] ? 'Already beaten: this rematch won’t change your career.' : 'Win to unlock the next opponent.')
     : mode === 'chaos' ? 'Chaos Chess: both sides get a random (but balanced) army. Undo and unlimited hints allowed.'
-    : 'Free play: undo is allowed and nothing is recorded in your career.';
+    : 'Free play: unlimited hints and nothing is recorded in your career.';
   $('introPlay').textContent = 'Play';
   introAction = () => {
     settings.lastColor = introColor; saveSettings();
@@ -283,6 +302,8 @@ async function openDaily() {
 let cur = null;           // { mode, level, me, start, dailyDate, dailyOpp, opp }
 let game, history, keys, clocks, clockOn, started, over, selected, targets, lastMove, thinking, lastTick, animFrom, lastQuipAt = 0;
 let hintMove = null, hintBusy = false, hintSan = '';
+let pendingAnim = null; // piece slides to run after the next render
+let coachPre = null, coachMsg = null;
 const HINTS_PER_GAME = 3;
 
 function loadCurrent() { try { return JSON.parse(localStorage.getItem('bg27-current')); } catch { return null; } }
@@ -296,7 +317,7 @@ function startGame(opts) {
   resetWorker();
   cur = { ...opts, time: 0, hints: 0 }; // no clocks
   if (cur.mode === 'chaos' && !cur.start) cur.start = chaosPosition(Math.random);
-  hintMove = null; hintBusy = false;
+  hintMove = null; hintBusy = false; coachPre = null; coachMsg = null; pendingAnim = null;
   cur.opp = oppFor(cur);
   game = new Game();
   if (cur.start) game.load(cur.start);
@@ -315,7 +336,7 @@ function startGame(opts) {
 function resumeGame(s) {
   resetWorker();
   cur = { mode: s.mode, level: s.level, me: s.me, start: s.start, dailyDate: s.dailyDate, dailyOpp: s.dailyOpp, time: s.time, hints: s.hints || 0 };
-  hintMove = null; hintBusy = false;
+  hintMove = null; hintBusy = false; coachPre = null; coachMsg = null; pendingAnim = null;
   cur.opp = oppFor(cur);
   game = new Game();
   if (cur.start) game.load(cur.start);
@@ -349,9 +370,8 @@ function setupGameScreen() {
   $('aiEmoji').textContent = o.emoji;
   $('aiName').textContent = o.name;
   $('aiSub').textContent = `${isDaily(cur.mode) ? 'Daily' : 'Level ' + o.level} · ${STYLES[o.style].label}`;
-  $('modeTag').textContent = { career: `CAREER · LEVEL ${o.level} / 100`, daily: 'DAILY CHALLENGE · WIN TO SOLVE', dailyChaos: 'DAILY CHAOS · WIN TO SOLVE',
+  $('modeTag').textContent = { career: `CAREER · LEVEL ${o.level}/100`, daily: 'DAILY CHALLENGE · WIN TO SOLVE', dailyChaos: 'DAILY CHAOS · WIN TO SOLVE',
     chaos: 'CHAOS CHESS · RANDOM ARMIES', free: 'FREE PLAY' }[cur.mode];
-  $('bubble').hidden = true;
 }
 
 $('btnBack').onclick = showMenu;
@@ -394,29 +414,49 @@ function render() {
   const flip = cur.me === 'b';
   const legal = targets.map(m => m.tr * 8 + m.tc);
   const checkSq = game.inCheck() ? game.kingPos(game.turn) : null;
-  drawBoard($('board'), game.b, flip, {
+  const board = $('board');
+  board.classList.toggle('dragmode', settings.input === 'drag');
+  drawBoard(board, game.b, flip, {
     decorate(sq, r, c, p) {
       if (lastMove && ((lastMove.fr === r && lastMove.fc === c) || (lastMove.tr === r && lastMove.tc === c))) sq.classList.add('last');
       if (selected && selected[0] === r && selected[1] === c) sq.classList.add('sel');
       if (checkSq && checkSq[0] === r && checkSq[1] === c) sq.classList.add('check');
       if (legal.includes(r * 8 + c)) sq.classList.add(p ? 'capture' : 'move');
       if (hintMove && ((hintMove.fr === r && hintMove.fc === c) || (hintMove.tr === r && hintMove.tc === c))) sq.classList.add('hinted');
-    },
-    anim(el, r, c) {
-      if (animFrom && lastMove && lastMove.tr === r && lastMove.tc === c) {
-        const dr = (animFrom[0] - r) * (flip ? -1 : 1), dc = (animFrom[1] - c) * (flip ? -1 : 1);
-        el.classList.add('anim');
-        el.style.transform = `translate(${dc * 100}%, ${dr * 100}%)`;
-        requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.remove('anim'); el.style.transform = ''; }));
-      }
+      if ((flip ? 7 - c : c) === 0) sq.insertAdjacentHTML('beforeend', `<span class="co rk">${8 - r}</span>`);
+      if ((flip ? 7 - r : r) === 7) sq.insertAdjacentHTML('beforeend', `<span class="co fl">${FILES[c]}</span>`);
     },
   });
-  animFrom = null;
-  $('ranks').innerHTML = [...Array(8)].map((_, i) => `<div>${flip ? i + 1 : 8 - i}</div>`).join('');
-  $('files').innerHTML = [...Array(8)].map((_, i) => `<div>${FILES[flip ? 7 - i : i]}</div>`).join('');
+  if (pendingAnim) { runAnim(pendingAnim, flip); pendingAnim = null; }
   renderStatus();
-  renderClocks();
   renderPanel();
+  coachPrepare();
+}
+
+const sqEl = (r, c) => $('board').querySelector(`.sq[data-r="${r}"][data-c="${c}"]`);
+// Slide moved pieces from where they were (a square, or the point where a dragged piece was dropped).
+function runAnim(a, flip) {
+  const size = $('board').getBoundingClientRect().width / 8, s = flip ? -1 : 1;
+  const ease = 'cubic-bezier(.22, .9, .3, 1)';
+  for (const mv of a.moves) {
+    const sq = sqEl(mv.to[0], mv.to[1]), pe = sq && sq.querySelector('.piece');
+    if (!pe) continue;
+    let dx, dy;
+    if (mv.px) { const rc = sq.getBoundingClientRect(); dx = mv.px.x - (rc.left + rc.width / 2); dy = mv.px.y - (rc.top + rc.height / 2); }
+    else { dx = (mv.from[1] - mv.to[1]) * size * s; dy = (mv.from[0] - mv.to[0]) * size * s; }
+    if (Math.abs(dx) + Math.abs(dy) < 1) continue;
+    pe.style.zIndex = 5;
+    pe.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }], { duration: a.dur, easing: ease })
+      .onfinish = () => { pe.style.zIndex = ''; };
+  }
+  if (a.cap) { // captured piece stays until the attacker lands, then fades
+    const sq = sqEl(a.cap.r, a.cap.c);
+    if (sq) {
+      const g = pieceEl(a.cap.p); g.classList.add('ghost'); sq.appendChild(g);
+      g.animate([{ opacity: 1 }, { opacity: 1, offset: .7 }, { opacity: 0, transform: 'scale(.8)' }], { duration: a.dur + 60, fill: 'forwards' })
+        .onfinish = () => g.remove();
+    }
+  }
 }
 
 function renderStatus() {
@@ -427,16 +467,6 @@ function renderStatus() {
   if (over) st.textContent = 'Game over';
   else if (yourTurn) st.textContent = hintMove ? `Hint: ${hintSan}` : game.inCheck() ? 'Your turn · Check!' : 'Your turn';
   else { st.textContent = `${cur.opp.name} is thinking`; st.className = 'thinking'; }
-  const cnt = { w: {}, b: {} }, mat = { w: 0, b: 0 };
-  for (const row of game.b) for (const p of row) if (p) { const t = colorOf(p), u = p.toUpperCase(); cnt[t][u] = (cnt[t][u] || 0) + 1; mat[t] += VAL[u]; }
-  const startCnt = { w: {}, b: {} };
-  const sb = cur.start ? cur.start.b : null;
-  if (sb) { for (const row of sb) for (const p of row) if (p) { const t = colorOf(p), u = p.toUpperCase(); startCnt[t][u] = (startCnt[t][u] || 0) + 1; } }
-  else for (const t of 'wb') startCnt[t] = { P: 8, N: 2, B: 2, R: 2, Q: 1 };
-  const capturedBy = t => { const o = other(t); let s = ''; for (const u of 'QRBNP') s += (GLYPH[u] + VS).repeat(Math.max(0, (startCnt[o][u] || 0) - (cnt[o][u] || 0))); return s; };
-  const diff = Math.round((mat[cur.me] - mat[other(cur.me)]) / 100);
-  $('capBottom').innerHTML = capturedBy(cur.me) + (diff > 0 ? `<span class="adv">+${diff}</span>` : '');
-  $('capTop').innerHTML = capturedBy(other(cur.me)) + (diff < 0 ? `<span class="adv">+${-diff}</span>` : '');
 }
 
 const fmt = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
@@ -479,18 +509,80 @@ function say(text, force) {
 const chance = p => Math.random() < p;
 
 /* ---------------- Input ---------------- */
-$('board').addEventListener('click', e => {
-  const sq = e.target.closest('.sq');
-  if (!sq || over || thinking || game.turn !== cur.me) return;
-  const r = +sq.dataset.r, c = +sq.dataset.c, p = game.b[r][c];
-  const hits = targets.filter(m => m.tr === r && m.tc === c);
-  if (hits.length) return hits.length > 1 ? askPromotion(hits) : playerMove(hits[0]);
-  if (p && colorOf(p) === cur.me && !(selected && selected[0] === r && selected[1] === c)) {
-    selected = [r, c];
-    targets = game.legal().filter(m => m.fr === r && m.fc === c);
-  } else { selected = null; targets = []; }
+let press = null; // current touch on the board
+function sqAt(x, y) {
+  const rc = $('board').getBoundingClientRect();
+  const vc = Math.floor((x - rc.left) / rc.width * 8), vr = Math.floor((y - rc.top) / rc.height * 8);
+  if (vc < 0 || vc > 7 || vr < 0 || vr > 7) return null;
+  return cur.me === 'b' ? [7 - vr, 7 - vc] : [vr, vc];
+}
+const canMove = () => cur && !over && !thinking && game.turn === cur.me && $('promoModal').hidden;
+function selectSq(r, c) { selected = [r, c]; targets = game.legal().filter(m => m.fr === r && m.fc === c); }
+function tryMove(hits, px) { return hits.length > 1 ? askPromotion(hits) : playerMove(hits[0], px); }
+function tapSquare(r, c) {
+  const p = game.b[r][c], hits = targets.filter(m => m.tr === r && m.tc === c);
+  if (hits.length) return tryMove(hits);
+  if (p && colorOf(p) === cur.me && !(selected && selected[0] === r && selected[1] === c)) selectSq(r, c);
+  else { selected = null; targets = []; }
   render();
+}
+const boardEl = $('board');
+boardEl.addEventListener('pointerdown', e => {
+  if (!canMove() || e.button > 0) return;
+  const at = sqAt(e.clientX, e.clientY);
+  if (!at) return;
+  const [r, c] = at, p = game.b[r][c];
+  press = { r, c, x: e.clientX, y: e.clientY, own: false, wasSel: false, dragging: false, ghost: null };
+  const isTarget = targets.some(m => m.tr === r && m.tc === c);
+  if (settings.input === 'drag' && p && colorOf(p) === cur.me && !isTarget) {
+    press.own = true;
+    press.wasSel = !!(selected && selected[0] === r && selected[1] === c);
+    if (!press.wasSel) { selectSq(r, c); render(); }
+    try { boardEl.setPointerCapture(e.pointerId); } catch {}
+    e.preventDefault();
+  }
 });
+boardEl.addEventListener('pointermove', e => {
+  if (!press || !press.own) return;
+  if (!press.dragging) {
+    if (Math.hypot(e.clientX - press.x, e.clientY - press.y) < 6) return;
+    press.dragging = true;
+    const size = boardEl.getBoundingClientRect().width / 8 * 1.3;
+    const g = document.createElement('div'); g.className = 'drag-ghost';
+    g.style.width = g.style.height = size + 'px'; g.style.left = g.style.top = '0';
+    g.appendChild(pieceEl(game.b[press.r][press.c]));
+    document.body.appendChild(g); press.ghost = g; press.size = size;
+    const orig = sqEl(press.r, press.c); const pe = orig && orig.querySelector('.piece'); if (pe) pe.classList.add('lifted');
+  }
+  const s = press.size;
+  press.ghost.style.transform = `translate(${e.clientX - s / 2}px, ${e.clientY - s * 0.62}px)`; // sits just above the finger
+  const at = sqAt(e.clientX, e.clientY), key = at ? at.join() : '';
+  if (key !== press.over) {
+    boardEl.querySelectorAll('.sq.over').forEach(x => x.classList.remove('over'));
+    if (at && targets.some(m => m.tr === at[0] && m.tc === at[1])) sqEl(at[0], at[1]).classList.add('over');
+    press.over = key;
+  }
+});
+function endPress(e) {
+  if (!press) return;
+  const pr = press; press = null;
+  boardEl.querySelectorAll('.sq.over').forEach(x => x.classList.remove('over'));
+  if (pr.dragging) {
+    const rect = pr.ghost.getBoundingClientRect(), px = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    pr.ghost.remove();
+    const at = e.type === 'pointerup' ? sqAt(e.clientX, e.clientY) : null;
+    const hits = at ? targets.filter(m => m.tr === at[0] && m.tc === at[1]) : [];
+    if (hits.length && canMove()) return tryMove(hits, px);
+    pendingAnim = { moves: [{ px, to: [pr.r, pr.c] }], dur: 180 }; // glide back
+    return render();
+  }
+  if (e.type !== 'pointerup' || !canMove()) return;
+  if (pr.own) { if (pr.wasSel) { selected = null; targets = []; render(); } return; }
+  const at = sqAt(e.clientX, e.clientY);
+  if (at && at[0] === pr.r && at[1] === pr.c) tapSquare(at[0], at[1]);
+}
+boardEl.addEventListener('pointerup', endPress);
+boardEl.addEventListener('pointercancel', endPress);
 
 function askPromotion(moves) {
   const box = $('promoChoices'); box.innerHTML = '';
@@ -504,22 +596,29 @@ function askPromotion(moves) {
   $('promoModal').hidden = false;
 }
 
-function playerMove(m) {
-  commit(m);
+function playerMove(m, px) {
+  const pre = coachOn() ? coachPre : null, ply = history.length;
+  commit(m, px);
+  if (pre) coachReview(pre, ply);
   if (over) return;
   if (m.cap && chance(0.4)) say(quip('playerCapture', cur.opp.style));
   else if (game.inCheck() && chance(0.5)) say(quip('playerCheck', cur.opp.style));
   setTimeout(aiTurn, 250);
 }
 
-function commit(m) {
+function commit(m, px) {
   const legal = game.legal();
   const san = game.san(m, legal);
+  const slides = [{ from: [m.fr, m.fc], px: px || null, to: [m.tr, m.tc] }];
+  if (m.flag === 'OO') slides.push({ from: [m.tr, 7], to: [m.tr, 5] });
+  if (m.flag === 'OOO') slides.push({ from: [m.tr, 0], to: [m.tr, 3] });
+  const cap = m.cap ? { p: m.cap, r: m.flag === 'ep' ? m.fr : m.tr, c: m.tc } : null;
+  pendingAnim = { moves: slides, cap, dur: px ? 150 : game.turn === cur.me ? 230 : 320 };
   history.push({ m, san, snap: game.snapshot(), clocks: { ...clocks }, h1: game.h1 });
   game.make(m); game.stack = [];
   keys.push(game.key());
   if (!started) { started = true; lastTick = performance.now(); }
-  lastMove = m; animFrom = [m.fr, m.fc]; selected = null; targets = []; hintMove = null;
+  lastMove = m; selected = null; targets = []; hintMove = null;
   render();
   checkEnd();
   saveCurrent();
@@ -685,6 +784,76 @@ buildThemePickers();
 for (const c of 'wb') for (const u of 'KQRBNP') new Image().src = `pieces/obsidian/${c}${u}.svg`; // preload
 
 function openSettings() { $('settingsModal').hidden = false; }
+function bindChoice(id, key) {
+  const seg = $(id);
+  const paint = () => [...seg.children].forEach(b => b.classList.toggle('on', b.dataset.v === settings[key]));
+  seg.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    settings[key] = b.dataset.v; saveSettings(); paint();
+    if (key === 'coach') coachMsg = null;
+    if (cur && !$('gameScreen').hidden) render();
+  };
+  paint();
+}
+bindChoice('segInput', 'input');
+bindChoice('segCoach', 'coach');
+
+/* ---------------- Coach ---------------- */
+// Stockfish rates each of your moves: it scores the position before and after, and names a better move when you slip.
+const COACH_PIECE = { Q: 'queen', R: 'rook', B: 'bishop', N: 'knight', P: 'pawn', K: 'king' };
+const coachOn = () => settings.coach === 'on' && !sfFailed && sfBadGame !== game;
+function coachPrepare() {
+  if (!cur || over || !coachOn() || game.turn !== cur.me) return;
+  const key = history.length + ':' + game.key();
+  if (coachPre && coachPre.game === game && coachPre.key === key) return;
+  coachPre = { game, key, promise: sfGo({ pos: sfPos(), moves: sfLine(), elo: 0, movetime: 450 }) };
+}
+async function coachReview(pre, ply) {
+  const myGame = game, h = history[ply];
+  if (!h || pre.key !== ply + ':' + keys[ply]) return;
+  if (over) { coachMsg = over === 'w' ? { ply, cls: 'best', html: '<b>Checkmate!</b> Brilliant finish.' } : null; return renderCoach(); }
+  coachMsg = { ply, cls: '', html: `Checking <b>${h.san}</b>…` }; renderCoach();
+  const afterLine = sfLine();
+  const [b, a] = await Promise.all([pre.promise, sfGo({ pos: sfPos(), moves: afterLine, elo: 0, movetime: 450 })]);
+  if (game !== myGame || history[ply] !== h || !coachOn()) return;
+  if (!b || !a) { coachMsg = null; return renderCoach(); }
+  const clamp = v => Math.max(-1500, Math.min(1500, v));
+  const before = clamp(b.score), after = clamp(-a.score), loss = Math.max(0, before - after);
+  const g = new Game(); g.load(h.snap);
+  const legal = g.legal(), bm = legal.find(x => moveCoord(x) === b.move), bestSan = bm ? g.san(bm, legal) : null;
+  const played = moveCoord(h.m), pm = legal.find(x => moveCoord(x) === played);
+  let replySan = null, reply = null;
+  if (pm) { g.make(pm); const l2 = g.legal(); reply = l2.find(x => moveCoord(x) === a.move) || null; if (reply) replySan = g.san(reply, l2); }
+  const better = bestSan && b.move !== played ? ` Better was <b>${bestSan}</b>.` : '';
+  let cls, html;
+  if (b.move === played || loss <= 15) { cls = 'best'; html = `<b>Best move!</b> ${h.san} is exactly right.`; }
+  else if (loss <= 50) { cls = 'good'; html = `<b>Good move.</b> ${h.san} keeps things on track.`; }
+  else {
+    const label = loss <= 120 ? ['inacc', 'Inaccuracy'] : loss <= 250 ? ['mistake', 'Mistake'] : ['blunder', 'Blunder'];
+    cls = label[0];
+    let why;
+    if (a.mate > 0) why = `It allows mate in ${a.mate}.`;
+    else if (b.mate > 0) why = 'You had a forced mate.';
+    else if (reply && reply.cap && replySan) why = `${replySan} wins your ${COACH_PIECE[reply.cap.toUpperCase()]}.`;
+    else if (replySan) why = `${cur.opp.name.split(' ')[0]} can answer ${replySan}.`;
+    else why = '';
+    html = `<b>${label[1]}</b> (${h.san}): ${why}${better}`;
+  }
+  coachMsg = { ply, cls, html };
+  renderCoach();
+}
+function renderCoach() {
+  const box = $('coachBox');
+  box.hidden = !cur || settings.coach !== 'on';
+  if (box.hidden) return;
+  const m = coachMsg && history[coachMsg.ply] ? coachMsg : null;
+  box.className = 'coach' + (m && m.cls ? ' ' + m.cls : '');
+  $('coachIc').textContent = !m ? '🎓' : { best: '⭐', good: '👍', inacc: '🤔', mistake: '⚠️', blunder: '❌' }[m.cls] || '🎓';
+  $('coachText').innerHTML = m ? m.html
+    : sfFailed || sfBadGame === game ? 'Coach is unavailable for this board.' : 'Make a move and I’ll rate it.';
+  $('coachUndo').hidden = !(m && ['inacc', 'mistake', 'blunder'].includes(m.cls) && !over);
+}
+$('coachUndo').onclick = () => $('actUndo').onclick();
 
 /* ---------------- Game panel: moves, captures, actions ---------------- */
 function renderPanel() {
@@ -718,9 +887,6 @@ function renderPanel() {
   you.replaceChildren(...took(cur.me).childNodes); opp.replaceChildren(...took(other(cur.me)).childNodes);
   if (diff > 0) you.insertAdjacentHTML('beforeend', `<span class="adv">+${diff}</span>`);
   if (diff < 0) opp.insertAdjacentHTML('beforeend', `<span class="adv">+${-diff}</span>`);
-  if (!you.childNodes.length) you.textContent = '–';
-  if (!opp.childNodes.length) opp.textContent = '–';
-  $('capOppLabel').textContent = `${cur.opp.name.split(' ')[0]} took`;
   // actions
   const myTurn = !over && !thinking && game.turn === cur.me;
   const limited = !isCasual(cur.mode);
@@ -728,10 +894,10 @@ function renderPanel() {
   $('hintLeft').textContent = limited ? `${left} left` : '';
   $('actHint').disabled = !myTurn || hintBusy || (limited && left <= 0);
   $('actHint').classList.toggle('active', !!hintMove);
-  $('actUndo').hidden = !isCasual(cur.mode);
   $('actUndo').disabled = !history.length || over;
   $('actResign').disabled = !!over;
   $('actRestart').disabled = false;
+  renderCoach();
 }
 
 function restartGame() {
@@ -768,14 +934,14 @@ $('actHint').onclick = async () => {
   toast(`💡 Try ${hintSan}`);
 };
 $('actUndo').onclick = () => {
-  if (!history.length || !isCasual(cur.mode)) return;
+  if (!history.length || over) return;
   if (thinking) { resetWorker(); thinking = false; }
   let h;
   do { h = history.pop(); keys.pop(); } while (history.length && h.snap.turn !== cur.me);
   if (h.snap.turn !== cur.me) return restartGame();
   game.load(h.snap); clocks = h.clocks;
   const prev = history[history.length - 1];
-  lastMove = prev ? prev.m : null; selected = null; targets = []; hintMove = null;
+  lastMove = prev ? prev.m : null; selected = null; targets = []; hintMove = null; coachMsg = null;
   saveCurrent(); render();
 };
 $('actResign').onclick = () => {
