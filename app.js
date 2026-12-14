@@ -3,15 +3,19 @@
 const GLYPH = { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' };
 const VS = '︎';
 const $ = id => document.getElementById(id);
-const DAILY_LEVEL = 45;
-const ENGINE_URL = 'engine.js?v=4';
+const DAILY_LEVEL = 45, DAILY_CHAOS_LEVEL = 40;
+const isCasual = m => m === 'free' || m === 'chaos';
+const isDaily = m => m === 'daily' || m === 'dailyChaos';
+const MODE_NAME = { career: 'Career', free: 'Free play', chaos: 'Chaos Chess', daily: 'Daily challenge', dailyChaos: 'Daily Chaos' };
+const ENGINE_URL = 'engine.js?v=12';
 
 /* ---------------- Storage ---------------- */
 const load = (k, d) => { try { return Object.assign(d, JSON.parse(localStorage.getItem(k) || '{}')); } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 const settings = load('bg27-settings', { board: 'blue', pieces: 'classic' });
 const progress = load('bg27-progress', { unlocked: 1, beaten: {}, w: 0, d: 0, l: 0 });
-const daily = load('bg27-daily', { solved: {}, cache: {} });
+const daily = load('bg27-daily', { solved: {}, cache: {}, chaos: {} });
+daily.chaos = daily.chaos || {};
 const saveSettings = () => save('bg27-settings', settings);
 const saveProgress = () => save('bg27-progress', progress);
 const saveDaily = () => save('bg27-daily', daily);
@@ -69,10 +73,10 @@ function showMenu() {
   const saved = loadCurrent();
   $('mContinue').hidden = !saved;
   if (saved) {
-    const o = saved.mode === 'daily' ? dailyOpponent(saved.dailyOpp) : OPPONENTS[saved.level - 1];
+    const o = oppFor(saved);
     $('mContEmoji').textContent = o.emoji;
-    $('mContSub').textContent = saved.mode === 'daily' ? `Daily challenge vs ${o.name}` :
-      `${saved.mode === 'career' ? 'Career' : 'Free play'} · Level ${o.level} ${o.name} · ${Math.ceil(saved.moves.length / 2)} moves`;
+    $('mContSub').textContent = isDaily(saved.mode) ? `${MODE_NAME[saved.mode]} vs ${o.name}` :
+      `${MODE_NAME[saved.mode]} · Level ${o.level} ${o.name} · ${Math.ceil(saved.moves.length / 2)} moves`;
   }
   const beaten = Object.keys(progress.beaten).length;
   const next = OPPONENTS[Math.min(progress.unlocked, 100) - 1];
@@ -83,21 +87,27 @@ function showMenu() {
   $('mDailySub').textContent = solved ? 'Solved today. Come back tomorrow!' : 'Same pieces each, better position. Win it!';
   $('mDailyBadge').textContent = solved ? `✓ 🔥 ${streak}` : streak ? `🔥 ${streak}` : 'New';
   $('mDailyBadge').classList.toggle('done', solved);
+  const cSolved = !!daily.chaos[today()];
+  $('mDailyChaosBadge').textContent = cSolved ? '✓ Solved' : 'New';
+  $('mDailyChaosBadge').classList.toggle('done', cSolved);
   show('menuScreen');
 }
 $('mContinue').onclick = () => { const s = loadCurrent(); if (s) resumeGame(s); };
 $('mCareer').onclick = () => showList('career');
 $('mFree').onclick = () => showList('free');
+$('mChaos').onclick = () => showList('chaos');
+$('mDailyChaos').onclick = openDailyChaos;
 $('mDaily').onclick = openDaily;
 
 /* ---------------- Opponent list ---------------- */
 let listMode = 'career';
 function showList(mode) {
   listMode = mode;
-  $('listTitle').textContent = mode === 'career' ? 'Career' : 'Free Play';
+  $('listTitle').textContent = mode === 'career' ? 'Career' : mode === 'chaos' ? 'Chaos Chess' : 'Free Play';
   const beaten = Object.keys(progress.beaten).length;
   $('listProgressText').textContent = mode === 'career'
     ? `${beaten} of 100 opponents beaten. Win to unlock the next level.`
+    : mode === 'chaos' ? 'Random armies every game. Pick any unlocked opponent; results don’t affect your career.'
     : 'Pick any unlocked opponent. Results don’t affect your career.';
   $('listBar').style.width = `${beaten}%`;
   const box = $('oppList'); box.innerHTML = '';
@@ -135,6 +145,7 @@ function openIntro(o, mode) {
   introColor = settings.lastColor || 'w'; paintColorSeg();
   $('introNote').textContent = mode === 'career'
     ? (progress.beaten[o.level] ? 'Already beaten: this rematch won’t change your career.' : 'Win to unlock the next opponent.')
+    : mode === 'chaos' ? 'Chaos Chess: both sides get a random (but balanced) army. Undo and unlimited hints allowed.'
     : 'Free play: undo is allowed and nothing is recorded in your career.';
   $('introPlay').textContent = 'Play';
   introAction = () => {
@@ -151,9 +162,26 @@ $('introPlay').onclick = () => {
 };
 
 /* ---------------- Daily ---------------- */
-function dailyOpponent(seed) {
-  const o = OPPONENTS[40 + (seed % 30)];
-  return { ...o, level: DAILY_LEVEL, tier: 'Daily Challenge' };
+function dailyOpponent(seed, mode = 'daily') {
+  if (mode === 'dailyChaos') return { ...OPPONENTS[30 + (seed % 30)], level: DAILY_CHAOS_LEVEL, tier: 'Daily Chaos' };
+  return { ...OPPONENTS[40 + (seed % 30)], level: DAILY_LEVEL, tier: 'Daily Challenge' };
+}
+function oppFor(s) { return isDaily(s.mode) ? dailyOpponent(s.dailyOpp, s.mode) : OPPONENTS[s.level - 1]; }
+function openDailyChaos() {
+  const date = today(), sc = chaosDaily(date), o = dailyOpponent(sc.oppSeed, 'dailyChaos');
+  $('introEmoji').textContent = '🎲';
+  $('introLevel').textContent = `Daily Chaos · ${new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}`;
+  $('introName').textContent = 'Today’s chaos board';
+  $('introStyle').textContent = `vs ${o.emoji} ${o.name}`;
+  $('introBio').textContent = 'Random armies, normal rules. Everyone gets the same board today. Win to solve it. A draw counts as a fail.';
+  $('introColorWrap').hidden = true;
+  $('introBoard').hidden = false;
+  drawBoard($('introBoard'), sc.state.b, sc.player === 'b', null);
+  const solved = daily.chaos[date];
+  $('introNote').textContent = `You play ${sc.player === 'w' ? 'White and move first' : 'Black'}.` + (solved ? ' Already solved today ✓.' : '');
+  $('introPlay').textContent = solved ? 'Play again' : 'Start';
+  introAction = () => startGame({ mode: 'dailyChaos', level: DAILY_CHAOS_LEVEL, me: sc.player, start: sc.state, dailyDate: date, dailyOpp: sc.oppSeed });
+  $('introModal').hidden = false;
 }
 async function getDaily(date) {
   if (daily.cache[date]) return daily.cache[date];
@@ -199,8 +227,9 @@ function saveCurrent() {
 function startGame(opts) {
   resetWorker();
   cur = { ...opts, time: 0, hints: 0 }; // no clocks
+  if (cur.mode === 'chaos' && !cur.start) cur.start = chaosPosition(Math.random);
   hintMove = null; hintBusy = false;
-  cur.opp = cur.mode === 'daily' ? dailyOpponent(cur.dailyOpp) : OPPONENTS[cur.level - 1];
+  cur.opp = oppFor(cur);
   game = new Game();
   if (cur.start) game.load(cur.start);
   history = []; keys = [game.key()];
@@ -219,7 +248,7 @@ function resumeGame(s) {
   resetWorker();
   cur = { mode: s.mode, level: s.level, me: s.me, start: s.start, dailyDate: s.dailyDate, dailyOpp: s.dailyOpp, time: s.time, hints: s.hints || 0 };
   hintMove = null; hintBusy = false;
-  cur.opp = cur.mode === 'daily' ? dailyOpponent(cur.dailyOpp) : OPPONENTS[cur.level - 1];
+  cur.opp = oppFor(cur);
   game = new Game();
   if (cur.start) game.load(cur.start);
   history = []; keys = [game.key()];
@@ -250,8 +279,9 @@ function setupGameScreen() {
   const o = cur.opp;
   $('aiEmoji').textContent = o.emoji;
   $('aiName').textContent = o.name;
-  $('aiSub').textContent = `${cur.mode === 'daily' ? 'Daily' : 'Level ' + o.level} · ${STYLES[o.style].label}`;
-  $('modeTag').textContent = cur.mode === 'career' ? `CAREER · LEVEL ${o.level} / 100` : cur.mode === 'daily' ? 'DAILY CHALLENGE · WIN TO SOLVE' : 'FREE PLAY';
+  $('aiSub').textContent = `${isDaily(cur.mode) ? 'Daily' : 'Level ' + o.level} · ${STYLES[o.style].label}`;
+  $('modeTag').textContent = { career: `CAREER · LEVEL ${o.level} / 100`, daily: 'DAILY CHALLENGE · WIN TO SOLVE', dailyChaos: 'DAILY CHAOS · WIN TO SOLVE',
+    chaos: 'CHAOS CHESS · RANDOM ARMIES', free: 'FREE PLAY' }[cur.mode];
   $('bubble').hidden = true;
 }
 
@@ -442,7 +472,7 @@ async function aiTurn() {
   thinking = true; renderStatus(); renderPanel();
   const t0 = performance.now();
   const opts = {
-    level: cur.mode === 'daily' ? DAILY_LEVEL : cur.level, style: cur.opp.style,
+    level: cur.level, style: cur.opp.style,
     line: cur.start ? null : history.map(h => moveCoord(h.m)),
     hashes: history.map(h => h.h1), timeLeft: clockOn ? clocks[game.turn] : 0,
   };
@@ -468,7 +498,7 @@ async function aiTurn() {
 function finish(result, title, text) {
   over = result;
   localStorage.removeItem('bg27-current');
-  if (cur.mode !== 'free') { progress[result]++; }
+  if (!isCasual(cur.mode)) { progress[result]++; }
   let icon = result === 'w' ? '🏆' : result === 'l' ? cur.opp.emoji : '🤝';
   const buttons = [];
   if (cur.mode === 'career') {
@@ -488,15 +518,20 @@ function finish(result, title, text) {
       buttons.push(['Retry', 'primary', () => startGame({ mode: 'career', level: cur.level, me: cur.me })]);
     }
     saveProgress();
-  } else if (cur.mode === 'daily') {
+  } else if (isDaily(cur.mode)) {
+    const chaos = cur.mode === 'dailyChaos';
     if (result === 'w') {
-      daily.solved[cur.dailyDate] = true; saveDaily();
-      title = 'Challenge solved!'; text = `🔥 Daily streak: ${dailyStreak()}. New challenge tomorrow.`; icon = '🧩';
+      (chaos ? daily.chaos : daily.solved)[cur.dailyDate] = true; saveDaily();
+      title = chaos ? 'Daily Chaos solved!' : 'Challenge solved!'; icon = chaos ? '🎲' : '🧩';
+      text = chaos ? 'A new chaos board arrives tomorrow.' : `🔥 Daily streak: ${dailyStreak()}. New challenge tomorrow.`;
     } else {
-      text += ' A win is needed to solve the challenge.';
-      buttons.push(['Retry', 'primary', () => startGame({ mode: 'daily', level: DAILY_LEVEL, me: cur.me, start: cur.start, dailyDate: cur.dailyDate, dailyOpp: cur.dailyOpp })]);
+      text += ' A win is needed to solve it.';
+      buttons.push(['Retry', 'primary', () => restartGame()]);
     }
     saveProgress();
+  } else if (cur.mode === 'chaos') {
+    buttons.push(['Same board', 'ghost', () => restartGame()]);
+    buttons.push(['New board', 'primary', () => startGame({ mode: 'chaos', level: cur.level, me: cur.me })]);
   } else {
     buttons.push(['Play again', 'primary', () => startGame({ mode: 'free', level: cur.level, me: cur.me })]);
   }
@@ -526,8 +561,8 @@ function bindSeg(id, key) {
   paint();
 }
 
-const BOARD_THEMES = [['blue', 'Blue'], ['green', 'Green'], ['wood', 'Wood'], ['purple', 'Purple'], ['slate', 'Slate'], ['teal', 'Teal'], ['coral', 'Coral'], ['midnight', 'Midnight'], ['ice', 'Ice']];
-const PIECE_THEMES = [['classic', 'Classic'], ['ivory', 'Ivory'], ['gold', 'Gold'], ['crimson', 'Crimson'], ['neon', 'Neon'], ['outline', 'Outline'], ['obsidian', 'Obsidian']];
+const BOARD_THEMES = [['blue', 'Blue'], ['green', 'Green'], ['wood', 'Wood'], ['purple', 'Purple'], ['slate', 'Slate'], ['teal', 'Teal'], ['coral', 'Coral'], ['midnight', 'Midnight'], ['ice', 'Ice'], ['sketch', 'Sketch']];
+const PIECE_THEMES = [['classic', 'Classic'], ['ivory', 'Ivory'], ['gold', 'Gold'], ['crimson', 'Crimson'], ['neon', 'Neon'], ['outline', 'Outline'], ['obsidian', 'Obsidian'], ['sticker', 'Sticker']];
 function applyTheme() {
   document.documentElement.dataset.board = settings.board || 'blue';
   document.documentElement.dataset.pieces = settings.pieces || 'classic';
@@ -604,12 +639,12 @@ function renderPanel() {
   $('capOppLabel').textContent = `${cur.opp.name.split(' ')[0]} took`;
   // actions
   const myTurn = !over && !thinking && game.turn === cur.me;
-  const limited = cur.mode !== 'free';
+  const limited = !isCasual(cur.mode);
   const left = HINTS_PER_GAME - (cur.hints || 0);
   $('hintLeft').textContent = limited ? `${left} left` : '';
   $('actHint').disabled = !myTurn || hintBusy || (limited && left <= 0);
   $('actHint').classList.toggle('active', !!hintMove);
-  $('actUndo').hidden = cur.mode !== 'free';
+  $('actUndo').hidden = !isCasual(cur.mode);
   $('actUndo').disabled = !history.length || over;
   $('actResign').disabled = !!over;
   $('actRestart').disabled = false;
@@ -626,7 +661,7 @@ $('actRestart').onclick = () => {
 $('actHint').onclick = async () => {
   if (over || thinking || hintBusy || game.turn !== cur.me) return;
   if (hintMove) return toast('Hint is highlighted on the board');
-  if (cur.mode !== 'free' && (cur.hints || 0) >= HINTS_PER_GAME) return toast('No hints left this game');
+  if (!isCasual(cur.mode) && (cur.hints || 0) >= HINTS_PER_GAME) return toast('No hints left this game');
   hintBusy = true; renderPanel();
   const st = $('youStatus'); st.textContent = 'Finding a good move'; st.className = 'thinking';
   const myGame = game, ply = history.length;
@@ -644,7 +679,7 @@ $('actHint').onclick = async () => {
   toast(`💡 Try ${hintSan}`);
 };
 $('actUndo').onclick = () => {
-  if (!history.length || cur.mode !== 'free') return;
+  if (!history.length || !isCasual(cur.mode)) return;
   if (thinking) { resetWorker(); thinking = false; }
   let h;
   do { h = history.pop(); keys.pop(); } while (history.length && h.snap.turn !== cur.me);

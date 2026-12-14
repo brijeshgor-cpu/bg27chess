@@ -671,3 +671,38 @@ if (typeof window === 'undefined' && typeof self !== 'undefined' && typeof impor
     self.postMessage({ type: 'move', id: d.id, score: r.score, move: m && { fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc, promo: m.promo || null } });
   };
 }
+
+/* ---------------- Chaos Chess: random but balanced armies ---------------- */
+// rnd: function returning [0,1). Both sides get a king + 15 random pieces on their home ranks,
+// with total material kept within one pawn of each other. Pawns only on the 2nd rank.
+function chaosPosition(rnd) {
+  const pickType = (allowPawn) => {
+    const r = rnd();
+    if (allowPawn && r < 0.30) return 'P';
+    const t = allowPawn ? (r - 0.30) / 0.70 : r;
+    return t < 0.17 ? 'Q' : t < 0.40 ? 'R' : t < 0.70 ? 'B' : 'N';
+  };
+  const army = () => {
+    const back = [...Array(8)].map(() => pickType(false));
+    back[Math.floor(rnd() * 8)] = 'K';
+    const front = [...Array(8)].map(() => pickType(true));
+    const value = back.concat(front).reduce((s, u) => s + VAL[u], 0);
+    return { back, front, value };
+  };
+  const w = army();
+  let bArmy = army();
+  for (let i = 0; i < 500 && Math.abs(bArmy.value - w.value) > 100; i++) bArmy = army();
+  const b = [...Array(8)].map(() => Array(8).fill(null));
+  for (let c = 0; c < 8; c++) {
+    b[7][c] = w.back[c]; b[6][c] = w.front[c];
+    b[0][c] = bArmy.back[c].toLowerCase(); b[1][c] = bArmy.front[c].toLowerCase();
+  }
+  return { b, turn: 'w', castle: { K: false, Q: false, k: false, q: false }, ep: null, half: 0 };
+}
+function chaosDaily(dateStr) {
+  let seed = 7;
+  for (const ch of 'chaos-' + dateStr) seed = Math.imul(seed ^ ch.charCodeAt(0), 2654435761) >>> 0;
+  const rnd = mulberry32(seed);
+  const state = chaosPosition(rnd);
+  return { date: dateStr, state, player: rnd() < 0.5 ? 'w' : 'b', oppSeed: Math.floor(rnd() * 1e9) };
+}
