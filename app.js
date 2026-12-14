@@ -186,17 +186,20 @@ async function openDaily() {
 /* ---------------- Game state ---------------- */
 let cur = null;           // { mode, level, me, start, dailyDate, dailyOpp, opp }
 let game, history, keys, clocks, clockOn, started, over, selected, targets, lastMove, thinking, lastTick, animFrom, lastQuipAt = 0;
+let hintMove = null, hintBusy = false, hintSan = '';
+const HINTS_PER_GAME = 3;
 
 function loadCurrent() { try { return JSON.parse(localStorage.getItem('bg27-current')); } catch { return null; } }
 function saveCurrent() {
   if (!cur || over) { localStorage.removeItem('bg27-current'); return; }
   save('bg27-current', { mode: cur.mode, level: cur.level, me: cur.me, start: cur.start || null, dailyDate: cur.dailyDate, dailyOpp: cur.dailyOpp,
-    moves: history.map(h => moveCoord(h.m)), clocks, clockOn, time: cur.time });
+    moves: history.map(h => moveCoord(h.m)), clocks, clockOn, time: cur.time, hints: cur.hints || 0 });
 }
 
 function startGame(opts) {
   resetWorker();
-  cur = { ...opts, time: 0 }; // no clocks
+  cur = { ...opts, time: 0, hints: 0 }; // no clocks
+  hintMove = null; hintBusy = false;
   cur.opp = cur.mode === 'daily' ? dailyOpponent(cur.dailyOpp) : OPPONENTS[cur.level - 1];
   game = new Game();
   if (cur.start) game.load(cur.start);
@@ -214,7 +217,8 @@ function startGame(opts) {
 
 function resumeGame(s) {
   resetWorker();
-  cur = { mode: s.mode, level: s.level, me: s.me, start: s.start, dailyDate: s.dailyDate, dailyOpp: s.dailyOpp, time: s.time };
+  cur = { mode: s.mode, level: s.level, me: s.me, start: s.start, dailyDate: s.dailyDate, dailyOpp: s.dailyOpp, time: s.time, hints: s.hints || 0 };
+  hintMove = null; hintBusy = false;
   cur.opp = cur.mode === 'daily' ? dailyOpponent(cur.dailyOpp) : OPPONENTS[cur.level - 1];
   game = new Game();
   if (cur.start) game.load(cur.start);
@@ -297,6 +301,7 @@ function render() {
       if (selected && selected[0] === r && selected[1] === c) sq.classList.add('sel');
       if (checkSq && checkSq[0] === r && checkSq[1] === c) sq.classList.add('check');
       if (legal.includes(r * 8 + c)) sq.classList.add(p ? 'capture' : 'move');
+      if (hintMove && ((hintMove.fr === r && hintMove.fc === c) || (hintMove.tr === r && hintMove.tc === c))) sq.classList.add('hinted');
     },
     anim(el, r, c) {
       if (animFrom && lastMove && lastMove.tr === r && lastMove.tc === c) {
@@ -312,6 +317,7 @@ function render() {
   $('files').innerHTML = [...Array(8)].map((_, i) => `<div>${FILES[flip ? 7 - i : i]}</div>`).join('');
   renderStatus();
   renderClocks();
+  renderPanel();
 }
 
 function renderStatus() {
@@ -320,7 +326,7 @@ function renderStatus() {
   sub.classList.toggle('waiting', !yourTurn);
   st.className = '';
   if (over) st.textContent = 'Game over';
-  else if (yourTurn) st.textContent = game.inCheck() ? 'Your turn · Check!' : 'Your turn';
+  else if (yourTurn) st.textContent = hintMove ? `Hint: ${hintSan}` : game.inCheck() ? 'Your turn · Check!' : 'Your turn';
   else { st.textContent = `${cur.opp.name} is thinking`; st.className = 'thinking'; }
   const cnt = { w: {}, b: {} }, mat = { w: 0, b: 0 };
   for (const row of game.b) for (const p of row) if (p) { const t = colorOf(p), u = p.toUpperCase(); cnt[t][u] = (cnt[t][u] || 0) + 1; mat[t] += VAL[u]; }
@@ -414,7 +420,7 @@ function commit(m) {
   game.make(m); game.stack = [];
   keys.push(game.key());
   if (!started) { started = true; lastTick = performance.now(); }
-  lastMove = m; animFrom = [m.fr, m.fc]; selected = null; targets = [];
+  lastMove = m; animFrom = [m.fr, m.fc]; selected = null; targets = []; hintMove = null;
   render();
   checkEnd();
   saveCurrent();
@@ -433,7 +439,7 @@ function checkEnd() {
 /* ---------------- AI ---------------- */
 async function aiTurn() {
   if (!cur || over || game.turn === cur.me || thinking || $('gameScreen').hidden) return;
-  thinking = true; renderStatus();
+  thinking = true; renderStatus(); renderPanel();
   const t0 = performance.now();
   const opts = {
     level: cur.mode === 'daily' ? DAILY_LEVEL : cur.level, style: cur.opp.style,
@@ -559,30 +565,97 @@ applyTheme();
 buildThemePickers();
 for (const c of 'wb') for (const u of 'KQRBNP') new Image().src = `pieces/obsidian/${c}${u}.svg`; // preload
 
-function inGame() { return cur && !$('gameScreen').hidden && !over; }
-function openSettings() {
-  $('inGameActions').hidden = !inGame();
-  if (inGame()) {
-    $('btnUndo').hidden = cur.mode !== 'free';
-    $('undoNote').textContent = cur.mode === 'free' ? '' : 'Undo is only available in Free Play.';
-  }
-  $('settingsModal').hidden = false;
+function openSettings() { $('settingsModal').hidden = false; }
+
+/* ---------------- Game panel: moves, captures, actions ---------------- */
+function renderPanel() {
+  if (!cur) return;
+  const strip = $('movesStrip');
+  const offset = cur.start && cur.start.turn === 'b' ? 1 : 0;
+  let html = '';
+  history.forEach((h, i) => {
+    const k = i + offset;
+    if (k % 2 === 0) html += `<span class="no">${k / 2 + 1}.</span>`;
+    else if (i === 0) html += `<span class="no">1…</span>`;
+    html += `<span class="mv${i === history.length - 1 ? ' last' : ''}">${h.san}</span>`;
+  });
+  strip.innerHTML = html || '<span class="empty">No moves yet</span>';
+  strip.scrollLeft = strip.scrollWidth;
+  // captured pieces
+  const cnt = { w: {}, b: {} }, mat = { w: 0, b: 0 }, startCnt = { w: {}, b: {} };
+  for (const row of game.b) for (const p of row) if (p) { const t = colorOf(p), u = p.toUpperCase(); cnt[t][u] = (cnt[t][u] || 0) + 1; mat[t] += VAL[u]; }
+  if (cur.start) { for (const row of cur.start.b) for (const p of row) if (p) { const t = colorOf(p), u = p.toUpperCase(); startCnt[t][u] = (startCnt[t][u] || 0) + 1; } }
+  else for (const t of 'wb') startCnt[t] = { P: 8, N: 2, B: 2, R: 2, Q: 1 };
+  const took = t => {
+    const o = other(t); const box = document.createElement('span');
+    for (const u of 'QRBNP') for (let n = Math.max(0, (startCnt[o][u] || 0) - (cnt[o][u] || 0)); n > 0; n--) {
+      const pe = pieceEl(o === 'w' ? u : u.toLowerCase());
+      if (pe.classList.contains('img')) box.appendChild(pe.firstChild); else box.append(GLYPH[u] + VS);
+    }
+    return box;
+  };
+  const diff = Math.round((mat[cur.me] - mat[other(cur.me)]) / 100);
+  const you = $('capYou'), opp = $('capOpp');
+  you.replaceChildren(...took(cur.me).childNodes); opp.replaceChildren(...took(other(cur.me)).childNodes);
+  if (diff > 0) you.insertAdjacentHTML('beforeend', `<span class="adv">+${diff}</span>`);
+  if (diff < 0) opp.insertAdjacentHTML('beforeend', `<span class="adv">+${-diff}</span>`);
+  if (!you.childNodes.length) you.textContent = '–';
+  if (!opp.childNodes.length) opp.textContent = '–';
+  $('capOppLabel').textContent = `${cur.opp.name.split(' ')[0]} took`;
+  // actions
+  const myTurn = !over && !thinking && game.turn === cur.me;
+  const limited = cur.mode !== 'free';
+  const left = HINTS_PER_GAME - (cur.hints || 0);
+  $('hintLeft').textContent = limited ? `${left} left` : '';
+  $('actHint').disabled = !myTurn || hintBusy || (limited && left <= 0);
+  $('actHint').classList.toggle('active', !!hintMove);
+  $('actUndo').hidden = cur.mode !== 'free';
+  $('actUndo').disabled = !history.length || over;
+  $('actResign').disabled = !!over;
+  $('actRestart').disabled = false;
 }
-$('btnUndo').onclick = () => {
-  if (!history.length) return toast('Nothing to undo');
+
+function restartGame() {
+  startGame({ mode: cur.mode, level: cur.level, me: cur.me, start: cur.start, dailyDate: cur.dailyDate, dailyOpp: cur.dailyOpp });
+}
+$('actRestart').onclick = () => {
+  if (history.length && !over && !confirm('Restart this game from the beginning?')) return;
+  $('overModal').hidden = true;
+  restartGame();
+};
+$('actHint').onclick = async () => {
+  if (over || thinking || hintBusy || game.turn !== cur.me) return;
+  if (hintMove) return toast('Hint is highlighted on the board');
+  if (cur.mode !== 'free' && (cur.hints || 0) >= HINTS_PER_GAME) return toast('No hints left this game');
+  hintBusy = true; renderPanel();
+  const st = $('youStatus'); st.textContent = 'Finding a good move'; st.className = 'thinking';
+  const myGame = game, ply = history.length;
+  const r = await ask({ type: 'think', state: game.snapshot(), opts: { level: 85, style: 'balanced', neutral: true, time: 1500,
+    line: cur.start ? null : history.map(h => moveCoord(h.m)), hashes: history.map(h => h.h1) } });
+  hintBusy = false;
+  if (game !== myGame || history.length !== ply || over) return render();
+  const mv = r && r.move;
+  const m = mv && game.legal().find(x => x.fr === mv.fr && x.fc === mv.fc && x.tr === mv.tr && x.tc === mv.tc && (x.promo || null) === mv.promo);
+  if (!m) { toast('No hint available'); return render(); }
+  cur.hints = (cur.hints || 0) + 1; saveCurrent();
+  hintMove = m; hintSan = game.san(m, game.legal());
+  selected = [m.fr, m.fc]; targets = game.legal().filter(x => x.fr === m.fr && x.fc === m.fc);
+  render();
+  toast(`💡 Try ${hintSan}`);
+};
+$('actUndo').onclick = () => {
+  if (!history.length || cur.mode !== 'free') return;
   if (thinking) { resetWorker(); thinking = false; }
   let h;
   do { h = history.pop(); keys.pop(); } while (history.length && h.snap.turn !== cur.me);
-  if (h.snap.turn !== cur.me) { $('settingsModal').hidden = true; return startGame({ mode: cur.mode, level: cur.level, me: cur.me }); }
+  if (h.snap.turn !== cur.me) return restartGame();
   game.load(h.snap); clocks = h.clocks;
   const prev = history[history.length - 1];
-  lastMove = prev ? prev.m : null; selected = null; targets = [];
+  lastMove = prev ? prev.m : null; selected = null; targets = []; hintMove = null;
   saveCurrent(); render();
-  $('settingsModal').hidden = true;
 };
-$('btnResign').onclick = () => {
-  if (!confirm('Resign this game?')) return;
-  $('settingsModal').hidden = true;
+$('actResign').onclick = () => {
+  if (over || !confirm('Resign this game?')) return;
   if (thinking) { resetWorker(); thinking = false; }
   finish('l', 'You resigned', `${cur.opp.name} wins this one.`);
 };

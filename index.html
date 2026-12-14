@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="BG27 Chess">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 
@@ -127,6 +127,23 @@
       </div>
       <div class="captures" id="capBottom"></div>
     </section>
+
+    <section class="game-panel">
+      <div class="panel-row">
+        <div class="panel-label">Moves</div>
+        <div class="moves-strip" id="movesStrip"></div>
+      </div>
+      <div class="panel-row caps">
+        <div class="cap-line"><span class="panel-label">You took</span><span class="cap-pieces" id="capYou"></span></div>
+        <div class="cap-line"><span class="panel-label" id="capOppLabel">They took</span><span class="cap-pieces" id="capOpp"></span></div>
+      </div>
+      <div class="actions">
+        <button class="act" id="actRestart"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Restart</span></button>
+        <button class="act" id="actHint"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Hint</span><small id="hintLeft"></small></button>
+        <button class="act" id="actUndo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Undo</span></button>
+        <button class="act danger" id="actResign"><svg viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Resign</span></button>
+      </div>
+    </section>
   </div>
 </div>
 
@@ -156,14 +173,6 @@
     <div class="swatches" id="boardThemes"></div>
     <label class="field-label">Piece style</label>
     <div class="swatches pieces" id="pieceThemes"></div>
-    <div id="inGameActions">
-      <label class="field-label">This game</label>
-      <div class="row tight">
-        <button class="btn ghost" id="btnUndo">Undo move</button>
-        <button class="btn ghost danger" id="btnResign">Resign</button>
-      </div>
-      <p class="hint" id="undoNote"></p>
-    </div>
     <label class="field-label">Progress</label>
     <button class="btn ghost danger wide" id="btnResetAll">Reset all progress</button>
     <button class="close" data-close aria-label="Close">×</button>
@@ -210,6 +219,6 @@
 
 <script src="engine.js?v=5"></script>
 <script src="characters.js?v=5"></script>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
