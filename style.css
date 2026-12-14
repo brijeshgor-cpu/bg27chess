@@ -270,3 +270,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* Outline style: hollow glyph drawn over a white silhouette so it reads on dark squares */
 .piece.hollow::before { content: attr(data-under); position: absolute; inset: 0; display: grid; place-items: center; color: #fff; z-index: -1; -webkit-text-stroke: 0; }
+
+[data-board="ice"] { --sq-light: #d3e2ee; --sq-dark: #566f91; }
+/* Obsidian & Porcelain SVG pieces */
+.piece.img img { width: 98%; height: 98%; object-fit: contain; pointer-events: none; filter: drop-shadow(0 .5cqw .45cqw rgba(0, 10, 30, .45)); }
+.piece.img { text-shadow: none; -webkit-text-stroke: 0; }
+[data-board="ice"] .sq.last::before { background: rgba(110, 185, 255, .45); }
+[data-board="ice"] .sq.sel::before { background: rgba(110, 185, 255, .7); }

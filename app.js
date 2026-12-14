@@ -259,7 +259,11 @@ function pieceEl(p) {
   const s = document.createElement('div');
   s.className = 'piece ' + colorOf(p);
   const u = p.toUpperCase();
-  if (settings.pieces === 'outline' && p === u) {
+  if (settings.pieces === 'obsidian') {
+    const img = document.createElement('img');
+    img.src = `pieces/obsidian/${colorOf(p)}${u}.svg`; img.alt = ''; img.draggable = false;
+    s.classList.add('img'); s.appendChild(img);
+  } else if (settings.pieces === 'outline' && p === u) {
     s.classList.add('hollow'); s.dataset.under = GLYPH[u] + VS; s.textContent = HOLLOW[u] + VS;
   } else s.textContent = GLYPH[u] + VS;
   return s;
@@ -516,8 +520,8 @@ function bindSeg(id, key) {
   paint();
 }
 
-const BOARD_THEMES = [['blue', 'Blue'], ['green', 'Green'], ['wood', 'Wood'], ['purple', 'Purple'], ['slate', 'Slate'], ['teal', 'Teal'], ['coral', 'Coral'], ['midnight', 'Midnight']];
-const PIECE_THEMES = [['classic', 'Classic'], ['ivory', 'Ivory'], ['gold', 'Gold'], ['crimson', 'Crimson'], ['neon', 'Neon'], ['outline', 'Outline']];
+const BOARD_THEMES = [['blue', 'Blue'], ['green', 'Green'], ['wood', 'Wood'], ['purple', 'Purple'], ['slate', 'Slate'], ['teal', 'Teal'], ['coral', 'Coral'], ['midnight', 'Midnight'], ['ice', 'Ice']];
+const PIECE_THEMES = [['classic', 'Classic'], ['ivory', 'Ivory'], ['gold', 'Gold'], ['crimson', 'Crimson'], ['neon', 'Neon'], ['outline', 'Outline'], ['obsidian', 'Obsidian']];
 function applyTheme() {
   document.documentElement.dataset.board = settings.board || 'blue';
   document.documentElement.dataset.pieces = settings.pieces || 'classic';
@@ -553,6 +557,7 @@ function buildThemePickers() {
 }
 applyTheme();
 buildThemePickers();
+for (const c of 'wb') for (const u of 'KQRBNP') new Image().src = `pieces/obsidian/${c}${u}.svg`; // preload
 
 function inGame() { return cur && !$('gameScreen').hidden && !over; }
 function openSettings() {
