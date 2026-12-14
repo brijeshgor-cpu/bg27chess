@@ -23,7 +23,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .app {
   width: min(100%, 620px);
   margin: 0 auto;
-  padding: max(12px, env(safe-area-inset-top)) 16px 24px;
+  padding: max(12px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
   display: flex; flex-direction: column; gap: 18px;
 }
 
