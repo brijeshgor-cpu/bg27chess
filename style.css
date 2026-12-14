@@ -454,3 +454,5 @@ html, body { overscroll-behavior: none; }
 @media (max-height: 700px) { .road .stop i { width: 36px; height: 36px; font-size: 19px; } }
 .board, .board * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .board.dragmode .piece { cursor: grab; }
+/* Drag & drop mode: no move dots or capture rings */
+.board.dragmode .sq.move::after, .board.dragmode .sq.capture::after { display: none; }
