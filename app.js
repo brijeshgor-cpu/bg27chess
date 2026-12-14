@@ -1,37 +1,259 @@
 'use strict';
-/* BG27 Chess UI */
+/* BG27 Chess app: menu, career, daily challenge, free play, saving */
 const GLYPH = { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' };
-const VS = '︎'; // force text (not emoji) presentation
+const VS = '︎';
 const $ = id => document.getElementById(id);
+const DAILY_LEVEL = 45;
+const ENGINE_URL = 'engine.js?v=3';
 
-const settings = Object.assign({ level: 3, color: 'w', time: 10 },
-  JSON.parse(localStorage.getItem('bg27-settings') || '{}'));
-const record = Object.assign({ w: 0, d: 0, l: 0 }, JSON.parse(localStorage.getItem('bg27-record') || '{}'));
+/* ---------------- Storage ---------------- */
+const load = (k, d) => { try { return Object.assign(d, JSON.parse(localStorage.getItem(k) || '{}')); } catch { return d; } };
+const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+const settings = load('bg27-settings', { time: 10, chat: 1 });
+const progress = load('bg27-progress', { unlocked: 1, beaten: {}, w: 0, d: 0, l: 0 });
+const daily = load('bg27-daily', { solved: {}, cache: {} });
+const saveSettings = () => save('bg27-settings', settings);
+const saveProgress = () => save('bg27-progress', progress);
+const saveDaily = () => save('bg27-daily', daily);
 
-let game, me, level, history, keys, clocks, clockOn, started, over, selected, targets, lastMove, thinking, lastTick, animFrom;
-let worker = null;
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function dailyStreak() {
+  const d = new Date();
+  if (!daily.solved[today()]) d.setDate(d.getDate() - 1);
+  let n = 0;
+  for (;;) {
+    const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (!daily.solved[k]) return n;
+    n++; d.setDate(d.getDate() - 1);
+  }
+}
 
+/* ---------------- Worker ---------------- */
+let worker = null, reqId = 0;
+const pending = new Map();
 function makeWorker() {
-  try { worker = new Worker('engine.js?v=orig2'); worker.onmessage = e => onAIMove(e.data); worker.onerror = () => { worker = null; if (thinking) { thinking = false; aiTurn(); } }; }
-  catch { worker = null; }
+  try {
+    worker = new Worker(ENGINE_URL);
+    worker.onmessage = e => { const cb = pending.get(e.data.id); if (cb) { pending.delete(e.data.id); cb(e.data); } };
+    worker.onerror = () => { worker = null; const cbs = [...pending.entries()]; pending.clear(); cbs.forEach(([, cb]) => cb(null)); };
+  } catch { worker = null; }
+}
+function resetWorker() { if (worker) worker.terminate(); pending.clear(); makeWorker(); }
+function ask(msg) {
+  return new Promise(resolve => {
+    if (worker) { const id = ++reqId; pending.set(id, d => resolve(d || fallback(msg))); worker.postMessage({ ...msg, id }); }
+    else setTimeout(() => resolve(fallback(msg)), 20);
+  });
+}
+function fallback(msg) {
+  if (msg.type === 'daily') return { scenario: dailyScenario(msg.date) };
+  const r = think(msg.state, msg.opts), m = r.move;
+  return { score: r.score, move: m && { fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc, promo: m.promo || null } };
 }
 makeWorker();
 
-function newGame() {
-  if (worker && thinking) { worker.terminate(); makeWorker(); }
-  game = new Game();
-  level = settings.level;
-  me = settings.color === 'r' ? (Math.random() < .5 ? 'w' : 'b') : settings.color;
-  history = []; keys = [game.key()];
-  clockOn = settings.time > 0;
-  clocks = { w: settings.time * 60000, b: settings.time * 60000 };
-  started = false; over = null; selected = null; targets = []; lastMove = null; thinking = false; animFrom = null;
-  $('aiSub').textContent = `${LEVELS[level].name} · Level ${level}`;
-  render();
-  if (game.turn !== me) setTimeout(aiTurn, 400);
+/* ---------------- Navigation ---------------- */
+function show(screen) {
+  for (const s of ['menuScreen', 'listScreen', 'gameScreen']) $(s).hidden = s !== screen;
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('[data-nav="menu"]').forEach(b => b.onclick = showMenu);
+document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => (b.dataset.open === 'settings' ? openSettings() : openStats()));
+document.querySelectorAll('.modal').forEach(m => m.addEventListener('click', e => {
+  if ((e.target === m && m.id !== 'promoModal' && m.id !== 'overModal') || e.target.closest('[data-close]')) m.hidden = true;
+}));
+
+/* ---------------- Menu ---------------- */
+function showMenu() {
+  pauseGame();
+  const saved = loadCurrent();
+  $('mContinue').hidden = !saved;
+  if (saved) {
+    const o = saved.mode === 'daily' ? dailyOpponent(saved.dailyOpp) : OPPONENTS[saved.level - 1];
+    $('mContEmoji').textContent = o.emoji;
+    $('mContSub').textContent = saved.mode === 'daily' ? `Daily challenge vs ${o.name}` :
+      `${saved.mode === 'career' ? 'Career' : 'Free play'} · Level ${o.level} ${o.name} · ${Math.ceil(saved.moves.length / 2)} moves`;
+  }
+  const beaten = Object.keys(progress.beaten).length;
+  const next = OPPONENTS[Math.min(progress.unlocked, 100) - 1];
+  $('mCareerEmoji').textContent = beaten >= 100 ? '🏆' : next.emoji;
+  $('mCareerSub').textContent = beaten >= 100 ? 'Champion! All 100 opponents beaten.' : `Level ${next.level}/100 · Next: ${next.name}`;
+  $('mCareerBar').style.width = `${beaten}%`;
+  const solved = !!daily.solved[today()], streak = dailyStreak();
+  $('mDailySub').textContent = solved ? 'Solved today. Come back tomorrow!' : 'Same pieces each, better position. Win it!';
+  $('mDailyBadge').textContent = solved ? `✓ 🔥 ${streak}` : streak ? `🔥 ${streak}` : 'New';
+  $('mDailyBadge').classList.toggle('done', solved);
+  show('menuScreen');
+}
+$('mContinue').onclick = () => { const s = loadCurrent(); if (s) resumeGame(s); };
+$('mCareer').onclick = () => showList('career');
+$('mFree').onclick = () => showList('free');
+$('mDaily').onclick = openDaily;
+
+/* ---------------- Opponent list ---------------- */
+let listMode = 'career';
+function showList(mode) {
+  listMode = mode;
+  $('listTitle').textContent = mode === 'career' ? 'Career' : 'Free Play';
+  const beaten = Object.keys(progress.beaten).length;
+  $('listProgressText').textContent = mode === 'career'
+    ? `${beaten} of 100 opponents beaten. Win to unlock the next level.`
+    : 'Pick any unlocked opponent. Results don’t affect your career.';
+  $('listBar').style.width = `${beaten}%`;
+  const box = $('oppList'); box.innerHTML = '';
+  for (let t = 0; t < 10; t++) {
+    const h = document.createElement('div'); h.className = 'tier-title'; h.textContent = `${TIERS[t]} · ${t * 10 + 1}–${t * 10 + 10}`;
+    const grid = document.createElement('div'); grid.className = 'tier-grid';
+    for (const o of OPPONENTS.slice(t * 10, t * 10 + 10)) {
+      const locked = o.level > progress.unlocked, isBeaten = progress.beaten[o.level], isNext = o.level === progress.unlocked && !isBeaten;
+      const el = document.createElement('button');
+      el.className = 'opp' + (locked ? ' locked' : '') + (isBeaten ? ' beaten' : '') + (isNext && mode === 'career' ? ' next' : '');
+      el.innerHTML = `<div class="oe">${locked ? '🔒' : o.emoji}</div><div><div class="on">${locked ? '???' : o.name}</div><div class="os">${STYLES[o.style].label}</div></div><div class="ol">${isBeaten ? '✓ ' : ''}${o.level}</div>`;
+      el.onclick = () => locked ? toast(`Beat level ${progress.unlocked} to unlock`) : openIntro(o, mode);
+      grid.appendChild(el);
+    }
+    box.append(h, grid);
+  }
+  show('listScreen');
+  const nx = box.querySelector('.opp.next');
+  if (nx) setTimeout(() => nx.scrollIntoView({ block: 'center' }), 50);
 }
 
-/* ---------- Rendering ---------- */
+/* ---------------- Intro modal ---------------- */
+let introAction = null, introColor = 'w';
+function paintColorSeg() { [...$('introColor').children].forEach(b => b.classList.toggle('on', b.dataset.v === introColor)); }
+$('introColor').onclick = e => { const b = e.target.closest('button'); if (b) { introColor = b.dataset.v; paintColorSeg(); } };
+
+function openIntro(o, mode) {
+  $('introEmoji').textContent = o.emoji;
+  $('introLevel').textContent = `Level ${o.level} · ${o.tier}`;
+  $('introName').textContent = o.name;
+  $('introStyle').textContent = STYLES[o.style].label;
+  $('introBio').textContent = `${o.bio} ${STYLES[o.style].desc}`;
+  $('introBoard').hidden = true;
+  $('introColorWrap').hidden = false;
+  introColor = settings.lastColor || 'w'; paintColorSeg();
+  $('introNote').textContent = mode === 'career'
+    ? (progress.beaten[o.level] ? 'Already beaten: this rematch won’t change your career.' : 'Win to unlock the next opponent.')
+    : 'Free play: undo is allowed and nothing is recorded in your career.';
+  $('introPlay').textContent = 'Play';
+  introAction = () => {
+    settings.lastColor = introColor; saveSettings();
+    const me = introColor === 'r' ? (Math.random() < .5 ? 'w' : 'b') : introColor;
+    startGame({ mode, level: o.level, me });
+  };
+  $('introModal').hidden = false;
+}
+$('introPlay').onclick = () => {
+  const cur = loadCurrent();
+  if (cur && !confirm('You have a game in progress. Abandon it and start this one?')) return;
+  $('introModal').hidden = true; introAction();
+};
+
+/* ---------------- Daily ---------------- */
+function dailyOpponent(seed) {
+  const o = OPPONENTS[40 + (seed % 30)];
+  return { ...o, level: DAILY_LEVEL, tier: 'Daily Challenge' };
+}
+async function getDaily(date) {
+  if (daily.cache[date]) return daily.cache[date];
+  toast('Setting up today’s challenge…');
+  const r = await ask({ type: 'daily', date });
+  if (!r || !r.scenario) return null;
+  daily.cache = { [date]: r.scenario }; saveDaily();
+  return r.scenario;
+}
+async function openDaily() {
+  const date = today();
+  const sc = await getDaily(date);
+  if (!sc) return toast('Could not create today’s challenge');
+  const o = dailyOpponent(sc.oppSeed);
+  $('introEmoji').textContent = '🧩';
+  $('introLevel').textContent = `Daily Challenge · ${new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}`;
+  $('introName').textContent = `King + ${sc.title}`;
+  $('introStyle').textContent = `vs ${o.emoji} ${o.name}`;
+  $('introBio').textContent = 'Both sides have exactly the same pieces, but your position is better and it’s your move. You must WIN. A draw counts as a fail.';
+  $('introColorWrap').hidden = true;
+  $('introBoard').hidden = false;
+  drawBoard($('introBoard'), sc.state.b, sc.player === 'b', null);
+  const solved = daily.solved[date];
+  $('introNote').textContent = `You play ${sc.player === 'w' ? 'White' : 'Black'}.` + (solved ? ' Already solved today ✓. Play again for fun.' : '');
+  $('introPlay').textContent = solved ? 'Play again' : 'Start challenge';
+  introAction = () => startGame({ mode: 'daily', level: DAILY_LEVEL, me: sc.player, start: sc.state, dailyDate: date, dailyOpp: sc.oppSeed });
+  $('introModal').hidden = false;
+}
+
+/* ---------------- Game state ---------------- */
+let cur = null;           // { mode, level, me, start, dailyDate, dailyOpp, opp }
+let game, history, keys, clocks, clockOn, started, over, selected, targets, lastMove, thinking, lastTick, animFrom, lastQuipAt = 0;
+
+function loadCurrent() { try { return JSON.parse(localStorage.getItem('bg27-current')); } catch { return null; } }
+function saveCurrent() {
+  if (!cur || over) { localStorage.removeItem('bg27-current'); return; }
+  save('bg27-current', { mode: cur.mode, level: cur.level, me: cur.me, start: cur.start || null, dailyDate: cur.dailyDate, dailyOpp: cur.dailyOpp,
+    moves: history.map(h => moveCoord(h.m)), clocks, clockOn, time: cur.time });
+}
+
+function startGame(opts) {
+  resetWorker();
+  cur = { ...opts, time: settings.time };
+  cur.opp = cur.mode === 'daily' ? dailyOpponent(cur.dailyOpp) : OPPONENTS[cur.level - 1];
+  game = new Game();
+  if (cur.start) game.load(cur.start);
+  history = []; keys = [game.key()];
+  clockOn = cur.time > 0;
+  clocks = { w: cur.time * 60000, b: cur.time * 60000 };
+  started = false; over = null; selected = null; targets = []; lastMove = null; thinking = false; animFrom = null;
+  setupGameScreen();
+  saveCurrent();
+  render();
+  show('gameScreen');
+  say(quip('start', cur.opp.style), true);
+  if (game.turn !== cur.me) setTimeout(aiTurn, 600);
+}
+
+function resumeGame(s) {
+  resetWorker();
+  cur = { mode: s.mode, level: s.level, me: s.me, start: s.start, dailyDate: s.dailyDate, dailyOpp: s.dailyOpp, time: s.time };
+  cur.opp = cur.mode === 'daily' ? dailyOpponent(cur.dailyOpp) : OPPONENTS[cur.level - 1];
+  game = new Game();
+  if (cur.start) game.load(cur.start);
+  history = []; keys = [game.key()];
+  for (const mc of s.moves) {
+    const m = game.legal().find(x => moveCoord(x) === mc);
+    if (!m) break;
+    const san = game.san(m, game.legal());
+    history.push({ m, san, snap: game.snapshot(), clocks: { ...s.clocks }, h1: game.h1 });
+    game.make(m); game.stack = []; keys.push(game.key());
+  }
+  clockOn = s.clockOn; clocks = s.clocks;
+  started = history.length > 0; over = null; selected = null; targets = []; thinking = false; animFrom = null;
+  lastMove = history.length ? history[history.length - 1].m : null;
+  lastTick = performance.now();
+  setupGameScreen();
+  render();
+  show('gameScreen');
+  if (game.turn !== cur.me) setTimeout(aiTurn, 400);
+}
+
+function pauseGame() {
+  if (thinking) { resetWorker(); thinking = false; }
+  if (cur && !over) saveCurrent();
+  started = false; // clocks stop while away; resumeGame restarts them
+}
+
+function setupGameScreen() {
+  const o = cur.opp;
+  $('aiEmoji').textContent = o.emoji;
+  $('aiName').textContent = o.name;
+  $('aiSub').textContent = `${cur.mode === 'daily' ? 'Daily' : 'Level ' + o.level} · ${STYLES[o.style].label}`;
+  $('modeTag').textContent = cur.mode === 'career' ? `CAREER · LEVEL ${o.level} / 100` : cur.mode === 'daily' ? 'DAILY CHALLENGE · WIN TO SOLVE' : 'FREE PLAY';
+  $('bubble').hidden = true;
+}
+
+$('btnBack').onclick = showMenu;
+
+/* ---------------- Rendering ---------------- */
 function pieceEl(p) {
   const s = document.createElement('div');
   s.className = 'piece ' + colorOf(p);
@@ -39,33 +261,44 @@ function pieceEl(p) {
   return s;
 }
 
-function render() {
-  const board = $('board'), flip = me === 'b';
-  board.innerHTML = '';
-  const legal = targets.map(m => m.tr * 8 + m.tc);
-  const checkSq = game.inCheck() ? game.kingPos(game.turn) : null;
+function drawBoard(el, b, flip, opts) {
+  el.innerHTML = '';
   for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
     const r = flip ? 7 - i : i, c = flip ? 7 - j : j;
     const sq = document.createElement('div');
     sq.className = 'sq ' + ((r + c) % 2 ? 'dark' : 'light');
     sq.dataset.r = r; sq.dataset.c = c;
-    if (lastMove && ((lastMove.fr === r && lastMove.fc === c) || (lastMove.tr === r && lastMove.tc === c))) sq.classList.add('last');
-    if (selected && selected[0] === r && selected[1] === c) sq.classList.add('sel');
-    if (checkSq && checkSq[0] === r && checkSq[1] === c) sq.classList.add('check');
-    const p = game.b[r][c];
-    if (legal.includes(r * 8 + c)) sq.classList.add(p ? 'capture' : 'move');
+    const p = b[r][c];
+    if (opts) opts.decorate(sq, r, c, p);
     if (p) {
-      const el = pieceEl(p);
+      const pe = pieceEl(p);
+      if (opts && opts.anim) opts.anim(pe, r, c);
+      sq.appendChild(pe);
+    }
+    el.appendChild(sq);
+  }
+}
+
+function render() {
+  const flip = cur.me === 'b';
+  const legal = targets.map(m => m.tr * 8 + m.tc);
+  const checkSq = game.inCheck() ? game.kingPos(game.turn) : null;
+  drawBoard($('board'), game.b, flip, {
+    decorate(sq, r, c, p) {
+      if (lastMove && ((lastMove.fr === r && lastMove.fc === c) || (lastMove.tr === r && lastMove.tc === c))) sq.classList.add('last');
+      if (selected && selected[0] === r && selected[1] === c) sq.classList.add('sel');
+      if (checkSq && checkSq[0] === r && checkSq[1] === c) sq.classList.add('check');
+      if (legal.includes(r * 8 + c)) sq.classList.add(p ? 'capture' : 'move');
+    },
+    anim(el, r, c) {
       if (animFrom && lastMove && lastMove.tr === r && lastMove.tc === c) {
         const dr = (animFrom[0] - r) * (flip ? -1 : 1), dc = (animFrom[1] - c) * (flip ? -1 : 1);
         el.classList.add('anim');
         el.style.transform = `translate(${dc * 100}%, ${dr * 100}%)`;
         requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.remove('anim'); el.style.transform = ''; }));
       }
-      sq.appendChild(el);
-    }
-    board.appendChild(sq);
-  }
+    },
+  });
   animFrom = null;
   $('ranks').innerHTML = [...Array(8)].map((_, i) => `<div>${flip ? i + 1 : 8 - i}</div>`).join('');
   $('files').innerHTML = [...Array(8)].map((_, i) => `<div>${FILES[flip ? 7 - i : i]}</div>`).join('');
@@ -75,64 +308,71 @@ function render() {
 
 function renderStatus() {
   const sub = $('youSub'), st = $('youStatus');
-  const yourTurn = !over && game.turn === me;
+  const yourTurn = !over && game.turn === cur.me;
   sub.classList.toggle('waiting', !yourTurn);
   st.className = '';
   if (over) st.textContent = 'Game over';
   else if (yourTurn) st.textContent = game.inCheck() ? 'Your turn · Check!' : 'Your turn';
-  else { st.textContent = 'Computer thinking'; st.className = 'thinking'; }
-  // captured material
-  const start = { P: 8, N: 2, B: 2, R: 2, Q: 1 }, cnt = { w: {}, b: {} };
-  for (const row of game.b) for (const p of row) if (p) { const t = colorOf(p), u = p.toUpperCase(); cnt[t][u] = (cnt[t][u] || 0) + 1; }
-  const capturedBy = t => { // pieces of the opponent that t has taken
-    const o = other(t); let s = '', v = 0;
-    for (const u of 'QRBNP') { const n = Math.max(0, start[u] - (cnt[o][u] || 0)); s += (GLYPH[u] + VS).repeat(n); v += n * VAL[u]; }
-    return { s, v };
-  };
-  const mine = capturedBy(me), theirs = capturedBy(other(me));
-  const diff = Math.round((mine.v - theirs.v) / 100);
-  $('capBottom').innerHTML = mine.s + (diff > 0 ? `<span class="adv">+${diff}</span>` : '');
-  $('capTop').innerHTML = theirs.s + (diff < 0 ? `<span class="adv">+${-diff}</span>` : '');
+  else { st.textContent = `${cur.opp.name} is thinking`; st.className = 'thinking'; }
+  const cnt = { w: {}, b: {} }, mat = { w: 0, b: 0 };
+  for (const row of game.b) for (const p of row) if (p) { const t = colorOf(p), u = p.toUpperCase(); cnt[t][u] = (cnt[t][u] || 0) + 1; mat[t] += VAL[u]; }
+  const startCnt = { w: {}, b: {} };
+  const sb = cur.start ? cur.start.b : null;
+  if (sb) { for (const row of sb) for (const p of row) if (p) { const t = colorOf(p), u = p.toUpperCase(); startCnt[t][u] = (startCnt[t][u] || 0) + 1; } }
+  else for (const t of 'wb') startCnt[t] = { P: 8, N: 2, B: 2, R: 2, Q: 1 };
+  const capturedBy = t => { const o = other(t); let s = ''; for (const u of 'QRBNP') s += (GLYPH[u] + VS).repeat(Math.max(0, (startCnt[o][u] || 0) - (cnt[o][u] || 0))); return s; };
+  const diff = Math.round((mat[cur.me] - mat[other(cur.me)]) / 100);
+  $('capBottom').innerHTML = capturedBy(cur.me) + (diff > 0 ? `<span class="adv">+${diff}</span>` : '');
+  $('capTop').innerHTML = capturedBy(other(cur.me)) + (diff < 0 ? `<span class="adv">+${-diff}</span>` : '');
 }
 
 const fmt = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 function renderClocks() {
-  const ai = other(me), top = $('clockTop'), bot = $('clockBottom');
-  if (!clockOn) { top.textContent = bot.textContent = '--:--'; }
-  else { top.textContent = fmt(clocks[ai]); bot.textContent = fmt(clocks[me]); }
+  if (!cur) return;
+  const ai = other(cur.me), top = $('clockTop'), bot = $('clockBottom');
+  if (!clockOn) top.textContent = bot.textContent = '--:--';
+  else { top.textContent = fmt(clocks[ai]); bot.textContent = fmt(clocks[cur.me]); }
   top.classList.toggle('active', !over && game.turn === ai);
-  bot.classList.toggle('active', !over && game.turn === me);
+  bot.classList.toggle('active', !over && game.turn === cur.me);
   top.classList.toggle('low', clockOn && clocks[ai] < 30000);
-  bot.classList.toggle('low', clockOn && clocks[me] < 30000);
+  bot.classList.toggle('low', clockOn && clocks[cur.me] < 30000);
   top.classList.toggle('off', !clockOn); bot.classList.toggle('off', !clockOn);
 }
 
 setInterval(() => {
   const now = performance.now();
-  if (clockOn && started && !over) {
+  if (cur && clockOn && started && !over && !$('gameScreen').hidden) {
     clocks[game.turn] -= now - lastTick;
     if (clocks[game.turn] <= 0) {
       clocks[game.turn] = 0;
       const loser = game.turn;
-      if (worker && thinking) { worker.terminate(); makeWorker(); thinking = false; }
-      finish(loser === me ? 'l' : 'w', 'Time out', loser === me ? 'You ran out of time.' : 'The computer ran out of time.');
+      if (thinking) { resetWorker(); thinking = false; }
+      finish(loser === cur.me ? 'l' : 'w', 'Time out', loser === cur.me ? 'You ran out of time.' : `${cur.opp.name} ran out of time.`);
     }
     renderClocks();
   }
   lastTick = now;
 }, 100);
+document.addEventListener('visibilitychange', () => { if (document.hidden && cur && !over) saveCurrent(); });
 
-/* ---------- Input ---------- */
+/* ---------------- Chat bubble ---------------- */
+let bubbleTimer;
+function say(text, force) {
+  if (!text || !settings.chat || (!force && performance.now() - lastQuipAt < 6000)) return;
+  lastQuipAt = performance.now();
+  const b = $('bubble'); b.textContent = text; b.hidden = false;
+  clearTimeout(bubbleTimer); bubbleTimer = setTimeout(() => { b.hidden = true; }, 3200);
+}
+const chance = p => Math.random() < p;
+
+/* ---------------- Input ---------------- */
 $('board').addEventListener('click', e => {
   const sq = e.target.closest('.sq');
-  if (!sq || over || thinking || game.turn !== me) return;
+  if (!sq || over || thinking || game.turn !== cur.me) return;
   const r = +sq.dataset.r, c = +sq.dataset.c, p = game.b[r][c];
   const hits = targets.filter(m => m.tr === r && m.tc === c);
-  if (hits.length) {
-    if (hits.length > 1) return askPromotion(hits);
-    return playerMove(hits[0]);
-  }
-  if (p && colorOf(p) === me && !(selected && selected[0] === r && selected[1] === c)) {
+  if (hits.length) return hits.length > 1 ? askPromotion(hits) : playerMove(hits[0]);
+  if (p && colorOf(p) === cur.me && !(selected && selected[0] === r && selected[1] === c)) {
     selected = [r, c];
     targets = game.legal().filter(m => m.fr === r && m.fc === c);
   } else { selected = null; targets = []; }
@@ -140,160 +380,211 @@ $('board').addEventListener('click', e => {
 });
 
 function askPromotion(moves) {
-  const box = $('promoChoices');
-  box.innerHTML = '';
+  const box = $('promoChoices'); box.innerHTML = '';
   for (const u of 'QRBN') {
     const m = moves.find(x => x.promo.toUpperCase() === u);
     const b = document.createElement('button');
-    b.appendChild(pieceEl(me === 'w' ? u : u.toLowerCase()));
+    b.appendChild(pieceEl(cur.me === 'w' ? u : u.toLowerCase()));
     b.onclick = () => { $('promoModal').hidden = true; playerMove(m); };
     box.appendChild(b);
   }
   $('promoModal').hidden = false;
 }
 
-function playerMove(m) { commit(m); if (!over) setTimeout(aiTurn, 250); }
+function playerMove(m) {
+  commit(m);
+  if (over) return;
+  if (m.cap && chance(0.4)) say(quip('playerCapture', cur.opp.style));
+  else if (game.inCheck() && chance(0.5)) say(quip('playerCheck', cur.opp.style));
+  setTimeout(aiTurn, 250);
+}
 
 function commit(m) {
   const legal = game.legal();
   const san = game.san(m, legal);
-  history.push({ m, san, snap: game.snapshot(), clocks: { ...clocks } });
-  game.make(m);
-  game.stack = [];
+  history.push({ m, san, snap: game.snapshot(), clocks: { ...clocks }, h1: game.h1 });
+  game.make(m); game.stack = [];
   keys.push(game.key());
   if (!started) { started = true; lastTick = performance.now(); }
   lastMove = m; animFrom = [m.fr, m.fc]; selected = null; targets = [];
   render();
   checkEnd();
+  saveCurrent();
 }
 
 function checkEnd() {
-  const moves = game.legal();
-  const mover = other(game.turn);
+  const moves = game.legal(), mover = other(game.turn), name = cur.opp.name;
   if (!moves.length) {
-    if (game.inCheck()) finish(mover === me ? 'w' : 'l', 'Checkmate', mover === me ? 'You won — nice game!' : 'The computer delivered checkmate.');
-    else finish('d', 'Stalemate', 'No legal moves — it’s a draw.');
+    if (game.inCheck()) finish(mover === cur.me ? 'w' : 'l', 'Checkmate', mover === cur.me ? `You checkmated ${name}!` : `${name} delivered checkmate.`);
+    else finish('d', 'Stalemate', 'No legal moves. It’s a draw.');
   } else if (game.half >= 100) finish('d', 'Draw', '50-move rule.');
   else if (keys.filter(k => k === keys[keys.length - 1]).length >= 3) finish('d', 'Draw', 'Threefold repetition.');
   else if (game.insufficient()) finish('d', 'Draw', 'Insufficient material.');
 }
 
+/* ---------------- AI ---------------- */
+async function aiTurn() {
+  if (!cur || over || game.turn === cur.me || thinking || $('gameScreen').hidden) return;
+  thinking = true; renderStatus();
+  const t0 = performance.now();
+  const opts = {
+    level: cur.mode === 'daily' ? DAILY_LEVEL : cur.level, style: cur.opp.style,
+    line: cur.start ? null : history.map(h => moveCoord(h.m)),
+    hashes: history.map(h => h.h1), timeLeft: clockOn ? clocks[game.turn] : 0,
+  };
+  const myGame = game;
+  const r = await ask({ type: 'think', state: game.snapshot(), opts });
+  await new Promise(res => setTimeout(res, Math.max(0, 500 - (performance.now() - t0))));
+  if (!thinking || game !== myGame || over) return;
+  thinking = false;
+  const mv = r && r.move;
+  if (!mv) return render();
+  const m = game.legal().find(x => x.fr === mv.fr && x.fc === mv.fc && x.tr === mv.tr && x.tc === mv.tc && (x.promo || null) === mv.promo);
+  if (!m) return render();
+  commit(m);
+  if (over) return;
+  const st = cur.opp.style;
+  if (game.inCheck() && chance(0.6)) say(quip('aiCheck', st));
+  else if (m.cap && chance(0.45)) say(quip('aiCapture', st));
+  else if (r.score > 350 && chance(0.15)) say(quip('aiWinning', st));
+  else if (r.score < -350 && chance(0.15)) say(quip('aiLosing', st));
+}
+
+/* ---------------- Game over ---------------- */
 function finish(result, title, text) {
   over = result;
-  record[result]++;
-  localStorage.setItem('bg27-record', JSON.stringify(record));
-  $('overIcon').textContent = result === 'w' ? '🏆' : result === 'l' ? '♚' : '½';
+  localStorage.removeItem('bg27-current');
+  if (cur.mode !== 'free') { progress[result]++; }
+  let icon = result === 'w' ? '🏆' : result === 'l' ? cur.opp.emoji : '🤝';
+  const buttons = [];
+  if (cur.mode === 'career') {
+    if (result === 'w') {
+      const first = !progress.beaten[cur.level];
+      progress.beaten[cur.level] = true;
+      progress.unlocked = Math.max(progress.unlocked, Math.min(100, cur.level + 1));
+      if (cur.level === 100) { title = 'GRANDMASTER!'; text = 'You beat The G.O.A.T. and completed BG27 Chess. 👑'; icon = '👑'; }
+      else {
+        const nx = OPPONENTS[cur.level];
+        title = `You beat ${cur.opp.name}!`;
+        text = first ? `Level ${nx.level} unlocked: ${nx.emoji} ${nx.name} (${STYLES[nx.style].label}).` : 'Rematch won.';
+        buttons.push(['Next opponent', 'primary', () => openIntro(nx, 'career')]);
+      }
+    } else {
+      text += result === 'd' ? ' You need a win to progress.' : '';
+      buttons.push(['Retry', 'primary', () => startGame({ mode: 'career', level: cur.level, me: cur.me })]);
+    }
+    saveProgress();
+  } else if (cur.mode === 'daily') {
+    if (result === 'w') {
+      daily.solved[cur.dailyDate] = true; saveDaily();
+      title = 'Challenge solved!'; text = `🔥 Daily streak: ${dailyStreak()}. New challenge tomorrow.`; icon = '🧩';
+    } else {
+      text += ' A win is needed to solve the challenge.';
+      buttons.push(['Retry', 'primary', () => startGame({ mode: 'daily', level: DAILY_LEVEL, me: cur.me, start: cur.start, dailyDate: cur.dailyDate, dailyOpp: cur.dailyOpp })]);
+    }
+    saveProgress();
+  } else {
+    buttons.push(['Play again', 'primary', () => startGame({ mode: 'free', level: cur.level, me: cur.me })]);
+  }
+  buttons.unshift(['Menu', 'ghost', showMenu]);
+  say(quip(result === 'w' ? 'aiLoses' : 'aiWins', cur.opp.style), true);
+  $('overIcon').textContent = icon;
   $('overTitle').textContent = title;
   $('overText').textContent = text;
+  const box = $('overButtons'); box.innerHTML = '';
+  for (const [label, cls, fn] of buttons) {
+    const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = label;
+    b.onclick = () => { $('overModal').hidden = true; fn(); };
+    box.appendChild(b);
+  }
+  const review = document.createElement('button'); review.className = 'btn ghost'; review.textContent = 'Board';
+  review.onclick = () => { $('overModal').hidden = true; };
+  box.insertBefore(review, box.children[1] || null);
   render();
-  setTimeout(() => { $('overModal').hidden = false; }, 450);
+  setTimeout(() => { $('overModal').hidden = false; }, 600);
 }
 
-/* ---------- AI ---------- */
-function aiTurn() {
-  if (over || game.turn === me || thinking) return;
-  thinking = true; renderStatus();
-  const t0 = performance.now(), payload = { state: game.snapshot(), level };
-  const done = mv => {
-    const wait = Math.max(0, 450 - (performance.now() - t0));
-    setTimeout(() => onAIMove(mv), wait);
-  };
-  if (worker) { worker._done = done; worker.onmessage = e => worker._done(e.data); worker.postMessage(payload); }
-  else setTimeout(() => { const m = think(payload.state, level); done(m && { fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc, promo: m.promo || null }); }, 30);
-}
-
-function onAIMove(mv) {
-  if (!thinking) return;
-  thinking = false;
-  if (over || !mv) return render();
-  const m = game.legal().find(x => x.fr === mv.fr && x.fc === mv.fc && x.tr === mv.tr && x.tc === mv.tc && (x.promo || null) === mv.promo);
-  if (m) commit(m); else render();
-}
-
-/* ---------- Undo ---------- */
-$('btnUndo').onclick = () => {
-  if (!history.length) return toast('Nothing to undo');
-  if (over && !$('overModal').hidden) return;
-  if (worker && thinking) { worker.terminate(); makeWorker(); thinking = false; }
-  // roll back to the most recent position where it was your move
-  let h;
-  do { h = history.pop(); keys.pop(); } while (history.length && h.snap.turn !== me);
-  if (h.snap.turn !== me) { newGame(); return; }
-  game.load(h.snap); clocks = h.clocks;
-  if (over) { record[over] = Math.max(0, record[over] - 1); localStorage.setItem('bg27-record', JSON.stringify(record)); over = null; }
-  const prev = history[history.length - 1];
-  lastMove = prev ? prev.m : null; selected = null; targets = [];
-  render();
-};
-
-/* ---------- Settings & stats ---------- */
-function bindSeg(id, key, parse) {
+/* ---------------- Settings ---------------- */
+function bindSeg(id, key) {
   const seg = $(id);
-  const paint = () => [...seg.children].forEach(b => b.classList.toggle('on', parse(b.dataset.v) === settings[key]));
-  seg.onclick = e => {
-    const b = e.target.closest('button'); if (!b) return;
-    settings[key] = parse(b.dataset.v);
-    localStorage.setItem('bg27-settings', JSON.stringify(settings));
-    paint(); if (key === 'level') $('levelName').textContent = LEVELS[settings.level].name;
-  };
+  const paint = () => [...seg.children].forEach(b => b.classList.toggle('on', +b.dataset.v === +settings[key]));
+  seg.onclick = e => { const b = e.target.closest('button'); if (!b) return; settings[key] = +b.dataset.v; saveSettings(); paint(); };
   paint();
 }
-$('levelSeg').innerHTML = [1, 2, 3, 4, 5].map(n => `<button data-v="${n}">${n}</button>`).join('');
-bindSeg('levelSeg', 'level', Number);
-bindSeg('colorSeg', 'color', String);
-bindSeg('timeSeg', 'time', Number);
-$('levelName').textContent = LEVELS[settings.level].name;
+bindSeg('timeSeg', 'time');
+bindSeg('chatSeg', 'chat');
 
-$('btnSettings').onclick = () => { $('settingsModal').hidden = false; };
-$('btnNew').onclick = () => {
-  if (started && !over && history.length > 1 && !confirm('Abandon the current game? It will count as a loss.')) return;
-  if (started && !over && history.length > 1) { record.l++; localStorage.setItem('bg27-record', JSON.stringify(record)); }
-  $('settingsModal').hidden = true; newGame();
+function inGame() { return cur && !$('gameScreen').hidden && !over; }
+function openSettings() {
+  $('inGameActions').hidden = !inGame();
+  if (inGame()) {
+    $('btnUndo').hidden = cur.mode !== 'free';
+    $('undoNote').textContent = cur.mode === 'free' ? '' : 'Undo is only available in Free Play.';
+  }
+  $('settingsModal').hidden = false;
+}
+$('btnUndo').onclick = () => {
+  if (!history.length) return toast('Nothing to undo');
+  if (thinking) { resetWorker(); thinking = false; }
+  let h;
+  do { h = history.pop(); keys.pop(); } while (history.length && h.snap.turn !== cur.me);
+  if (h.snap.turn !== cur.me) { $('settingsModal').hidden = true; return startGame({ mode: cur.mode, level: cur.level, me: cur.me }); }
+  game.load(h.snap); clocks = h.clocks;
+  const prev = history[history.length - 1];
+  lastMove = prev ? prev.m : null; selected = null; targets = [];
+  saveCurrent(); render();
+  $('settingsModal').hidden = true;
 };
 $('btnResign').onclick = () => {
-  if (over) return toast('Game is already over');
   if (!confirm('Resign this game?')) return;
   $('settingsModal').hidden = true;
-  if (worker && thinking) { worker.terminate(); makeWorker(); thinking = false; }
-  finish('l', 'You resigned', 'The computer wins this one.');
+  if (thinking) { resetWorker(); thinking = false; }
+  finish('l', 'You resigned', `${cur.opp.name} wins this one.`);
 };
-$('btnAgain').onclick = () => { $('overModal').hidden = true; newGame(); };
+$('btnResetAll').onclick = () => {
+  if (!confirm('Reset ALL progress? Career levels, daily streak and records will be deleted.')) return;
+  for (const k of ['bg27-progress', 'bg27-daily', 'bg27-current', 'bg27-record']) localStorage.removeItem(k);
+  location.reload();
+};
 
-$('btnStats').onclick = () => {
-  $('stW').textContent = record.w; $('stD').textContent = record.d; $('stL').textContent = record.l;
-  const list = $('moveList'); list.innerHTML = '';
-  for (let i = 0; i < history.length; i += 2) {
-    const li = document.createElement('li');
-    li.innerHTML = `<span>${history[i].san}</span>${history[i + 1] ? `<span>${history[i + 1].san}</span>` : ''}`;
-    list.appendChild(li);
+/* ---------------- Stats ---------------- */
+function openStats() {
+  $('stCareer').textContent = Math.min(100, progress.unlocked);
+  $('stStreak').textContent = dailyStreak();
+  $('stDaily').textContent = Object.keys(daily.solved).length;
+  $('stW').textContent = progress.w; $('stD').textContent = progress.d; $('stL').textContent = progress.l;
+  const showGame = cur && !$('gameScreen').hidden;
+  $('statsGame').hidden = !showGame;
+  if (showGame) {
+    const list = $('moveList'); list.innerHTML = '';
+    const offset = cur.start && cur.start.turn === 'b' ? 1 : 0;
+    const items = offset ? [{ san: '…' }].concat(history) : history;
+    for (let i = 0; i < items.length; i += 2) {
+      const li = document.createElement('li');
+      li.innerHTML = `<span>${items[i].san}</span>${items[i + 1] ? `<span>${items[i + 1].san}</span>` : ''}`;
+      list.appendChild(li);
+    }
+    const mat = { w: 0, b: 0 };
+    for (const row of game.b) for (const p of row) if (p) mat[colorOf(p)] += VAL[p.toUpperCase()];
+    const d = Math.round((mat[cur.me] - mat[other(cur.me)]) / 100);
+    $('materialLine').textContent = `You (${cur.me === 'w' ? 'White' : 'Black'}) vs ${cur.opp.emoji} ${cur.opp.name} · Material: ${d > 0 ? '+' + d + ' you' : d < 0 ? '+' + -d + ' opponent' : 'even'}`;
+    setTimeout(() => { list.scrollTop = list.scrollHeight; });
   }
-  const mat = { w: 0, b: 0 };
-  for (const row of game.b) for (const p of row) if (p) mat[colorOf(p)] += VAL[p.toUpperCase()];
-  const d = Math.round((mat[me] - mat[other(me)]) / 100);
-  $('materialLine').textContent = `Playing ${me === 'w' ? 'White' : 'Black'} vs ${LEVELS[level].name} (Level ${level}) · Material: ${d > 0 ? '+' + d + ' you' : d < 0 ? '+' + -d + ' computer' : 'even'}`;
   $('statsModal').hidden = false;
-  list.scrollTop = list.scrollHeight;
-};
+}
 $('btnCopyPgn').onclick = () => {
-  let pgn = `[Event "BG27 Chess"]\n[White "${me === 'w' ? 'You' : 'Computer L' + level}"]\n[Black "${me === 'b' ? 'You' : 'Computer L' + level}"]\n\n`;
-  history.forEach((h, i) => { pgn += (i % 2 === 0 ? `${i / 2 + 1}. ` : '') + h.san + ' '; });
+  const opp = `${cur.opp.name} (Lv ${cur.opp.level})`;
+  let pgn = `[Event "BG27 Chess ${cur.mode}"]\n[White "${cur.me === 'w' ? 'You' : opp}"]\n[Black "${cur.me === 'b' ? 'You' : opp}"]\n\n`;
+  const offset = cur.start && cur.start.turn === 'b' ? 1 : 0;
+  history.forEach((h, i) => { const k = i + offset; pgn += (k % 2 === 0 ? `${k / 2 + 1}. ` : (i === 0 ? '1... ' : '')) + h.san + ' '; });
   navigator.clipboard?.writeText(pgn.trim()).then(() => toast('PGN copied'), () => toast('Copy failed'));
 };
-$('btnResetStats').onclick = () => {
-  if (!confirm('Reset your win/draw/loss record?')) return;
-  Object.assign(record, { w: 0, d: 0, l: 0 }); localStorage.setItem('bg27-record', JSON.stringify(record));
-  $('btnStats').onclick();
-};
-
-document.querySelectorAll('.modal').forEach(m => {
-  m.addEventListener('click', e => {
-    if (e.target === m && m.id !== 'promoModal') m.hidden = true;
-    if (e.target.closest('[data-close]')) m.hidden = true;
-  });
-});
 
 let toastTimer;
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 1600); }
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 1800); }
+
+/* migrate old record */
+try { const old = JSON.parse(localStorage.getItem('bg27-record') || 'null'); if (old && !progress.migrated) { progress.w += old.w || 0; progress.d += old.d || 0; progress.l += old.l || 0; progress.migrated = true; saveProgress(); } } catch {}
 
 lastTick = performance.now();
-newGame();
+showMenu();

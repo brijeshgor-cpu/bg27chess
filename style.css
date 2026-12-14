@@ -1,3 +1,4 @@
+[hidden] { display: none !important; }
 :root {
   --bg: #040a17;
   --card: #0a1426;
@@ -158,3 +159,67 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .ranks, .files { font-size: 14px; }
   .captures { display: none; }
 }
+
+/* ===== Screens & menu ===== */
+.screen[hidden] { display: none; }
+.brand.small { font-size: clamp(20px, 5.5vw, 28px); }
+.menu-card {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 16px; width: 100%; text-align: left;
+  background: var(--card); border: 1px solid var(--card-border); border-radius: 18px; padding: 16px;
+  transition: background .15s, transform .1s, border-color .15s;
+}
+.menu-card:hover { background: #0e1b33; border-color: #2a4170; }
+.menu-card:active { transform: scale(.985); }
+.menu-card.continue { border-color: var(--blue); box-shadow: 0 0 16px rgba(26,124,255,.3); }
+.mc-emoji { width: 64px; height: 64px; border-radius: 14px; background: #2a3a58; display: grid; place-items: center; font-size: 38px; }
+.mc-title { font-size: 21px; font-weight: 700; }
+.mc-sub { color: var(--muted); font-size: 14px; margin-top: 3px; }
+.mc-go { font-size: 28px; color: var(--muted); padding-right: 4px; }
+.mc-badge { font-size: 13px; font-weight: 700; padding: 6px 10px; border-radius: 10px; background: #13223f; white-space: nowrap; }
+.mc-badge.done { background: rgba(34, 211, 74, .15); color: var(--green); }
+.progress { height: 8px; border-radius: 6px; background: #071022; border: 1px solid var(--card-border); margin-top: 10px; overflow: hidden; }
+.progress > div { height: 100%; background: linear-gradient(90deg, var(--blue), #5fb0ff); width: 0; transition: width .4s; }
+
+/* ===== Opponent list ===== */
+.list-head { color: var(--muted); font-size: 14px; }
+.tier-title { margin: 18px 2px 10px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); }
+.tier-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.opp {
+  position: relative; display: flex; align-items: center; gap: 10px; text-align: left; padding: 10px;
+  background: var(--card); border: 1px solid var(--card-border); border-radius: 14px; min-height: 64px;
+}
+.opp .oe { font-size: 30px; width: 40px; text-align: center; flex: none; }
+.opp .on { font-weight: 700; font-size: 14px; line-height: 1.2; }
+.opp .os { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.opp .ol { position: absolute; top: 6px; right: 8px; font-size: 11px; color: var(--muted); font-weight: 700; }
+.opp.beaten { border-color: rgba(34, 211, 74, .35); }
+.opp.beaten .ol { color: var(--green); }
+.opp.next { border-color: var(--blue); box-shadow: 0 0 14px rgba(26, 124, 255, .35); background: #0d1d3a; }
+.opp.locked { opacity: .45; cursor: not-allowed; }
+.opp.locked .oe { filter: grayscale(1) brightness(.6); }
+
+/* ===== Game additions ===== */
+.avatar.emoji { font-size: 40px; line-height: 1; }
+.player-card { position: relative; }
+.bubble {
+  position: absolute; left: 70px; top: calc(100% + 8px); z-index: 5; max-width: min(80%, 340px);
+  background: #fff; color: #0b1629; font-weight: 600; font-size: 15px; padding: 9px 14px; border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.45); animation: pop .18s ease-out;
+}
+.bubble::before { content: ''; position: absolute; top: -7px; left: 18px; border: 8px solid transparent; border-top: 0; border-bottom-color: #fff; }
+.mode-tag { text-align: center; color: var(--muted); font-size: 13px; font-weight: 600; letter-spacing: .5px; margin: -8px 0 -6px; min-height: 1em; }
+
+/* ===== Intro ===== */
+.intro-emoji { font-size: 72px; line-height: 1.1; }
+.intro-level { color: var(--muted); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.2px; margin-top: 4px; }
+#introName { margin: 6px 0 8px; font-size: 26px; }
+.style-chip { display: inline-block; background: rgba(26,124,255,.18); color: #9cc8ff; border: 1px solid rgba(26,124,255,.4); padding: 4px 12px; border-radius: 20px; font-size: 13px; font-weight: 700; }
+.intro-bio { color: #d6e3f7; margin: 12px 0 4px; }
+.sheet .seg { text-align: center; }
+.mini-board { width: min(100%, 260px); margin: 12px auto 4px; display: grid; grid-template-columns: repeat(8, minmax(0,1fr)); grid-template-rows: repeat(8, minmax(0,1fr)); aspect-ratio: 1; border-radius: 8px; overflow: hidden; container-type: inline-size; }
+.mini-board[hidden] { display: none; }
+.mini-board .piece { font-size: 11cqw; }
+.row.tight { margin-top: 0; }
+.btn.danger { color: #ff8a8a; }
+.btn.wide { width: 100%; flex: none; }
+#overButtons .btn { min-width: 0; }
