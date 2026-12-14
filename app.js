@@ -9,7 +9,7 @@ const ENGINE_URL = 'engine.js?v=4';
 /* ---------------- Storage ---------------- */
 const load = (k, d) => { try { return Object.assign(d, JSON.parse(localStorage.getItem(k) || '{}')); } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
-const settings = load('bg27-settings', { time: 10, chat: 1 });
+const settings = load('bg27-settings', { board: 'blue', pieces: 'classic' });
 const progress = load('bg27-progress', { unlocked: 1, beaten: {}, w: 0, d: 0, l: 0 });
 const daily = load('bg27-daily', { solved: {}, cache: {} });
 const saveSettings = () => save('bg27-settings', settings);
@@ -254,10 +254,14 @@ function setupGameScreen() {
 $('btnBack').onclick = showMenu;
 
 /* ---------------- Rendering ---------------- */
+const HOLLOW = { K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙' };
 function pieceEl(p) {
   const s = document.createElement('div');
   s.className = 'piece ' + colorOf(p);
-  s.textContent = GLYPH[p.toUpperCase()] + VS;
+  const u = p.toUpperCase();
+  if (settings.pieces === 'outline' && p === u) {
+    s.classList.add('hollow'); s.dataset.under = GLYPH[u] + VS; s.textContent = HOLLOW[u] + VS;
+  } else s.textContent = GLYPH[u] + VS;
   return s;
 }
 
@@ -358,7 +362,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && cur
 /* ---------------- Chat bubble ---------------- */
 let bubbleTimer;
 function say(text, force) {
-  if (!text || !settings.chat || (!force && performance.now() - lastQuipAt < 6000)) return;
+  return; // opponent chat removed
   lastQuipAt = performance.now();
   const b = $('bubble'); b.textContent = text; b.hidden = false;
   clearTimeout(bubbleTimer); bubbleTimer = setTimeout(() => { b.hidden = true; }, 3200);
@@ -511,7 +515,44 @@ function bindSeg(id, key) {
   seg.onclick = e => { const b = e.target.closest('button'); if (!b) return; settings[key] = +b.dataset.v; saveSettings(); paint(); };
   paint();
 }
-bindSeg('chatSeg', 'chat');
+
+const BOARD_THEMES = [['blue', 'Blue'], ['green', 'Green'], ['wood', 'Wood'], ['purple', 'Purple'], ['slate', 'Slate'], ['teal', 'Teal'], ['coral', 'Coral'], ['midnight', 'Midnight']];
+const PIECE_THEMES = [['classic', 'Classic'], ['ivory', 'Ivory'], ['gold', 'Gold'], ['crimson', 'Crimson'], ['neon', 'Neon'], ['outline', 'Outline']];
+function applyTheme() {
+  document.documentElement.dataset.board = settings.board || 'blue';
+  document.documentElement.dataset.pieces = settings.pieces || 'classic';
+}
+function buildThemePickers() {
+  const mk = (box, list, key, draw) => {
+    box.innerHTML = '';
+    for (const [id, label] of list) {
+      const b = document.createElement('button');
+      b.className = 'swatch' + (settings[key] === id ? ' on' : '');
+      const chk = document.createElement('div'); chk.className = 'chk';
+      draw(chk, id);
+      b.append(chk, label);
+      b.onclick = () => {
+        settings[key] = id; saveSettings(); applyTheme(); buildThemePickers();
+        if (cur && !$('gameScreen').hidden) render();
+      };
+      box.appendChild(b);
+    }
+  };
+  mk($('boardThemes'), BOARD_THEMES, 'board', (chk, id) => {
+    chk.dataset.board = id;
+    ['light', 'dark', 'dark', 'light'].forEach(k => { const d = document.createElement('div'); d.style.background = `var(--sq-${k})`; chk.appendChild(d); });
+  });
+  mk($('pieceThemes'), PIECE_THEMES, 'pieces', (chk, id) => {
+    chk.dataset.pieces = id;
+    const saved = settings.pieces; settings.pieces = id; // render glyphs for this style
+    [['K', 'light'], ['k', 'dark'], ['n', 'light'], ['N', 'dark']].forEach(([p, k]) => {
+      const d = document.createElement('div'); d.style.background = `var(--sq-${k})`; d.appendChild(pieceEl(p)); chk.appendChild(d);
+    });
+    settings.pieces = saved;
+  });
+}
+applyTheme();
+buildThemePickers();
 
 function inGame() { return cur && !$('gameScreen').hidden && !over; }
 function openSettings() {

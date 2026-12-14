@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#050b18">
 <title>BG27 Chess</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♛</text></svg>">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
@@ -146,8 +146,10 @@
 <div class="modal" id="settingsModal" hidden>
   <div class="sheet">
     <h2>Settings</h2>
-    <label class="field-label" style="margin-top:0">Opponent chat</label>
-    <div class="seg" id="chatSeg"><button data-v="1">On</button><button data-v="0">Off</button></div>
+    <label class="field-label" style="margin-top:0">Board colour</label>
+    <div class="swatches" id="boardThemes"></div>
+    <label class="field-label">Piece style</label>
+    <div class="swatches pieces" id="pieceThemes"></div>
     <div id="inGameActions">
       <label class="field-label">This game</label>
       <div class="row tight">
@@ -200,8 +202,8 @@
 
 <div class="toast" id="toast" hidden></div>
 
-<script src="engine.js?v=4"></script>
-<script src="characters.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="engine.js?v=5"></script>
+<script src="characters.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

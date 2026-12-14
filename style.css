@@ -101,8 +101,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   font-family: "DejaVu Sans", "Segoe UI Symbol", "Noto Sans Symbols2", "Arial Unicode MS", sans-serif;
   font-size: 13.4cqw; line-height: 1; cursor: pointer; transition: transform .18s ease-out;
 }
-.piece.w { color: #fff; -webkit-text-stroke: .32cqw #0b0b0b; paint-order: stroke fill; text-shadow: 0 .35cqw .5cqw rgba(0,0,0,.35); }
-.piece.b { color: #050505; -webkit-text-stroke: .12cqw #050505; text-shadow: 0 .35cqw .5cqw rgba(0,0,0,.25); }
+.piece.w { color: var(--pw-fill); -webkit-text-stroke: var(--pw-stroke-w) var(--pw-stroke); paint-order: stroke fill; text-shadow: var(--pw-shadow); }
+.piece.b { color: var(--pb-fill); -webkit-text-stroke: var(--pb-stroke-w) var(--pb-stroke); paint-order: stroke fill; text-shadow: var(--pb-shadow); }
 .piece.anim { transition: none; }
 
 /* Modals */
@@ -223,3 +223,50 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .btn.danger { color: #ff8a8a; }
 .btn.wide { width: 100%; flex: none; }
 #overButtons .btn { min-width: 0; }
+
+/* ===== Board themes ===== */
+:root, [data-board="blue"] { --sq-light: #f1f6fd; --sq-dark: #1773e6; }
+[data-board="green"]    { --sq-light: #eeeed2; --sq-dark: #769656; }
+[data-board="wood"]     { --sq-light: #f0d9b5; --sq-dark: #b58863; }
+[data-board="purple"]   { --sq-light: #f1eafd; --sq-dark: #8257e5; }
+[data-board="slate"]    { --sq-light: #dfe4ea; --sq-dark: #5b6b80; }
+[data-board="teal"]     { --sq-light: #e6f4f1; --sq-dark: #23968a; }
+[data-board="coral"]    { --sq-light: #fdf0ea; --sq-dark: #e0604f; }
+[data-board="midnight"] { --sq-light: #c3cde0; --sq-dark: #34466e; }
+
+/* ===== Piece styles ===== */
+:root, [data-pieces="classic"] {
+  --pw-fill: #fff; --pw-stroke: #0b0b0b; --pw-stroke-w: .32cqw; --pw-shadow: 0 .35cqw .5cqw rgba(0,0,0,.35);
+  --pb-fill: #050505; --pb-stroke: #050505; --pb-stroke-w: .12cqw; --pb-shadow: 0 .35cqw .5cqw rgba(0,0,0,.25);
+}
+[data-pieces="ivory"] {
+  --pw-fill: #f7e9cf; --pw-stroke: #4a2f17; --pw-stroke-w: .3cqw; --pw-shadow: 0 .35cqw .5cqw rgba(40,20,0,.35);
+  --pb-fill: #4a2c17; --pb-stroke: #1c0f06; --pb-stroke-w: .2cqw; --pb-shadow: 0 .35cqw .5cqw rgba(40,20,0,.3);
+}
+[data-pieces="gold"] {
+  --pw-fill: #f6c443; --pw-stroke: #5c3d00; --pw-stroke-w: .3cqw; --pw-shadow: 0 0 .8cqw rgba(255,200,60,.55), 0 .35cqw .5cqw rgba(0,0,0,.35);
+  --pb-fill: #c9d0d8; --pb-stroke: #2c3238; --pb-stroke-w: .3cqw; --pb-shadow: 0 .35cqw .5cqw rgba(0,0,0,.35);
+}
+[data-pieces="crimson"] {
+  --pw-fill: #e63946; --pw-stroke: #3d0a0f; --pw-stroke-w: .28cqw; --pw-shadow: 0 .35cqw .5cqw rgba(0,0,0,.35);
+  --pb-fill: #111; --pb-stroke: #000; --pb-stroke-w: .12cqw; --pb-shadow: 0 .35cqw .5cqw rgba(0,0,0,.25);
+}
+[data-pieces="neon"] {
+  --pw-fill: #e6fcff; --pw-stroke: #0fb5d6; --pw-stroke-w: .35cqw; --pw-shadow: 0 0 1.3cqw rgba(59,227,255,.95);
+  --pb-fill: #2b0a2a; --pb-stroke: #ff4fd8; --pb-stroke-w: .4cqw; --pb-shadow: 0 0 1.3cqw rgba(255,79,216,.95);
+}
+[data-pieces="outline"] {
+  --pw-fill: #111; --pw-stroke: #111; --pw-stroke-w: 0; --pw-shadow: none;
+  --pb-fill: #111; --pb-stroke: #111; --pb-stroke-w: 0; --pb-shadow: none;
+}
+
+/* ===== Theme pickers ===== */
+.swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.swatch { background: #071022; border: 2px solid var(--card-border); border-radius: 12px; padding: 6px 6px 5px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.swatch.on { border-color: var(--blue); color: #fff; box-shadow: 0 0 10px rgba(26,124,255,.4); }
+.swatch .chk { width: 100%; aspect-ratio: 1; border-radius: 7px; overflow: hidden; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; container-type: inline-size; }
+.swatch .chk > div { display: grid; place-items: center; }
+.swatch .chk .piece { font-size: 38cqw; cursor: inherit; }
+
+/* Outline style: hollow glyph drawn over a white silhouette so it reads on dark squares */
+.piece.hollow::before { content: attr(data-under); position: absolute; inset: 0; display: grid; place-items: center; color: #fff; z-index: -1; -webkit-text-stroke: 0; }
