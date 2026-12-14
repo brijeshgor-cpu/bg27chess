@@ -7,9 +7,9 @@ Play chess against 100 computer opponents in your browser. Static HTML/CSS/JS, w
 ## Modes
 - **Career:** 100 opponents across 10 tiers, from Beginners' Park to Legends. Each has an emoji face, a personality and a playing style (Attacker, Defender, Strategist, Tactician, Gambiteer, Fortress and more). You must win to unlock the next level.
 - **Daily Challenge:** a new endgame every day. Both sides have the same pieces, but you have the better position and the first move. Only a win solves it. Tracks your streak.
-- **Chaos Chess:** both sides start with a random but balanced army (multiple queens, extra knights, anything). Normal rules apply. Undo and unlimited hints.
-- **Daily Chaos:** one random board per day, the same for everyone. Win to solve.
-- **Free Play:** rematch any unlocked opponent. Undo is allowed and results don't count.
+- **Daily Chaos:** one random but balanced board per day (extra queens, knights, anything), the same for everyone. Normal rules. Win to solve.
+- **Free Play:** rematch any unlocked opponent. Unlimited hints; results don't count.
+- **Every mode:** undo, hints, optional coach (rates each move), tap-to-move or drag & drop.
 
 ## Features
 - Full rules: castling, en passant, promotion, checkmate, stalemate, 50-move rule, threefold repetition, insufficient material
